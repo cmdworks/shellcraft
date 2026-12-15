@@ -67,8 +67,18 @@ pub enum HistCmd {
         #[arg(short = 'n', long, default_value_t = 3000)]
         limit: usize,
     },
-    /// Totals and the most used commands
-    Stats,
+    /// Totals and the most used (or slowest / most-failed) commands
+    Stats {
+        /// Rank by longest recorded duration (milliseconds) instead of frequency
+        #[arg(long)]
+        slow: bool,
+        /// Show only failed commands
+        #[arg(long)]
+        failed: bool,
+        /// Scope statistics to the current directory
+        #[arg(long)]
+        here: bool,
+    },
     /// Import existing history from ~/.zsh_history, ~/.bash_history, fish_history (or FILE)
     Import {
         /// Specific history file to import (default: standard zsh, bash and fish files)
@@ -200,11 +210,23 @@ pub fn run(cmd: HistCmd) -> Result<()> {
             }
             Ok(())
         }
-        HistCmd::Stats => {
-            let (total, failed, top) = Db::open(&path)?.stats()?;
-            println!("commands: {total}  failed: {failed}");
+        HistCmd::Stats { slow, failed, here } => {
+            let cwd = here
+                .then(|| {
+                    std::env::current_dir()
+                        .ok()
+                        .map(|p| p.to_string_lossy().into_owned())
+                })
+                .flatten();
+            let (total, failed_n, top) =
+                Db::open(&path)?.stats_filtered(cwd.as_deref(), slow, failed)?;
+            println!("commands: {total}  failed: {failed_n}");
             for (cmd, n) in top {
-                println!("{n:>6}  {}", cmd.replace('\n', " "));
+                if slow {
+                    println!("{n:>6}ms  {}", cmd.replace('\n', " "));
+                } else {
+                    println!("{n:>6}  {}", cmd.replace('\n', " "));
+                }
             }
             Ok(())
         }

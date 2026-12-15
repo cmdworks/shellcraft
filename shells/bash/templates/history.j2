@@ -141,8 +141,38 @@ if command -v shellcraft >/dev/null; then
     READLINE_LINE="cd -- $q"
     READLINE_POINT={% raw %}${#READLINE_LINE}{% endraw %}
   }
+  _sc_snip_widget() {
+    local sel
+    sel=$(command shellcraft snip pick) || return 0
+    READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT}$sel${READLINE_LINE:$READLINE_POINT}"
+    READLINE_POINT=$((READLINE_POINT + {% raw %}${#sel}{% endraw %}))
+  }
   bind -x '"\C-t": _sc_file_widget'
   bind -x '"\ec": _sc_cd_widget'
   bind -x '"ç": _sc_cd_widget'  # Option+C in macOS Terminal
+  bind -x '"\es": _sc_snip_widget'
+{%- if safety.confirm_dangerous %}
+{% raw %}  _sc_safe_check() {
+    local b="$READLINE_LINE" hit=0
+    if [[ $b == *'rm -rf /'* || $b == *'rm -fr /'* || $b == *'rm -rf ~'* || $b == *'rm -rf \*'* \
+       || $b == *'chmod -R 777 /'* || $b == *'dd '*'of=/dev/'* \
+       || ( $b == *'git push'* && ( $b == *' --force'* || $b == *' -f '* ) && ( $b == *' main'* || $b == *' master'* ) ) \
+       || ( ( $b == *'curl '* || $b == *'wget '* ) && ( $b == *'| sh'* || $b == *'| bash'* || $b == *'| zsh'* ) ) ]]; then
+      hit=1
+    fi{% endraw %}
+{%- for pat in safety.patterns %}
+    [[ $b == *{{ pat|q }}* ]] && hit=1
+{%- endfor %}
+{% raw %}    if (( hit )); then
+      local ans=""
+      printf '\nshellcraft safety: dangerous command — press y to run, any other key to cancel: ' >/dev/tty
+      read -r -n 1 ans </dev/tty
+      printf '\n' >/dev/tty
+      [[ $ans == [yY] ]] || { READLINE_LINE=""; READLINE_POINT=0; }
+    fi
+  }
+  bind -x '"\C-x\C-s": _sc_safe_check'
+  bind '"\C-m": "\C-x\C-s\C-j"'
+{% endraw %}{%- endif %}
 fi
 

@@ -389,44 +389,79 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
     assert!(text(&e.run(&["snip", "list"]).stdout).contains("docker logs -f app"));
     assert!(e.run(&["snip", "remove", "logs"]).status.success());
 
-    // trust-approved `.env` loader
+    // direnv-style trust-approved `.shellenv` loader + upward search + enter/leave unload
     let proj = e.dir.join("proj");
-    std::fs::create_dir_all(&proj).expect("mkdir proj");
-    let dotenv = proj.join(".env");
+    let sub = proj.join("sub");
+    let outside = e.dir.join("outside");
+    std::fs::create_dir_all(&sub).expect("mkdir sub");
+    std::fs::create_dir_all(&outside).expect("mkdir outside");
+    let shellenv = proj.join(".shellenv");
     std::fs::write(
-        &dotenv,
+        &shellenv,
         "APP_MODE=prod\nLD_PRELOAD=/tmp/bad.so\nGREET='hi there'\n",
     )
-    .expect("write .env");
+    .expect("write .shellenv");
     let unapproved = e.run(&[
         "env",
         "export",
         "--shell",
         "zsh",
-        &proj.display().to_string(),
+        &sub.display().to_string(),
     ]);
     assert!(unapproved.status.success());
     assert!(text(&unapproved.stdout).trim().is_empty());
     assert!(text(&unapproved.stderr).contains("not allowed"));
 
     assert!(e
-        .run(&["env", "allow", &dotenv.display().to_string()])
+        .run(&["env", "allow", &shellenv.display().to_string()])
         .status
         .success());
+    assert!(text(&e.run(&["env", "list"]).stdout).contains("allowed"));
     let approved = e.run(&[
         "env",
         "export",
         "--shell",
         "zsh",
-        &proj.display().to_string(),
+        &sub.display().to_string(),
     ]);
     let out = text(&approved.stdout);
     assert!(out.contains("export APP_MODE='prod'"), "got:\n{out}");
     assert!(out.contains("export GREET='hi there'"), "got:\n{out}");
+    assert!(out.contains("export _SC_ENV_FILE="), "got:\n{out}");
+    assert!(out.contains("export _SC_ENV_DIFF="), "got:\n{out}");
     assert!(!out.contains("LD_PRELOAD"));
 
-    // modifying `.env` invalidates approval until re-allowed
-    std::fs::write(&dotenv, "APP_MODE=staging\n").expect("modify .env");
+    // leaving the directory emits clean `unset` / restore statements
+    let unload = Command::new(env!("CARGO_BIN_EXE_shellcraft"))
+        .args([
+            "env",
+            "export",
+            "--shell",
+            "zsh",
+            &outside.display().to_string(),
+        ])
+        .env("HOME", &e.dir)
+        .env("XDG_CONFIG_HOME", e.dir.join("cfg"))
+        .env("XDG_CACHE_HOME", e.dir.join("cache"))
+        .env("XDG_DATA_HOME", e.dir.join("data"))
+        .env("SHELLCRAFT_CONFIG", e.cfg())
+        .env("_SC_ENV_FILE", shellenv.display().to_string())
+        .env("_SC_ENV_DIFF", "U:APP_MODE;S:GREET=6f6c64")
+        .output()
+        .expect("unload");
+    let unload_out = text(&unload.stdout);
+    assert!(unload_out.contains("unset APP_MODE"), "got:\n{unload_out}");
+    assert!(
+        unload_out.contains("export GREET='old'"),
+        "got:\n{unload_out}"
+    );
+    assert!(
+        unload_out.contains("unset _SC_ENV_FILE"),
+        "got:\n{unload_out}"
+    );
+
+    // modifying `.shellenv` invalidates approval until re-allowed
+    std::fs::write(&shellenv, "APP_MODE=staging\n").expect("modify .shellenv");
     let modified = e.run(&[
         "env",
         "export",
@@ -437,19 +472,37 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
     assert!(text(&modified.stdout).trim().is_empty());
     assert!(text(&modified.stderr).contains("changed since allow"));
     assert!(e
-        .run(&["env", "deny", &dotenv.display().to_string()])
+        .run(&["env", "deny", &shellenv.display().to_string()])
         .status
         .success());
 
-    // deterministic command recovery (`fix`)
+    // deterministic command recovery (`fix`) & filtered `hist stats`
     let fixed = e.run(&["fix", "--cmd", "git stauts -s", "--exit", "1"]);
     assert!(fixed.status.success());
     assert_eq!(text(&fixed.stdout).trim(), "git status -s");
 
-    // `[env_loader] auto = true` + `[safety] sandbox_segments = true` syntax checks across shells
+    assert!(e
+        .run(&[
+            "hist",
+            "add",
+            "--exit",
+            "1",
+            "--duration",
+            "4200",
+            "--cwd",
+            &proj.display().to_string(),
+            "--",
+            "cargo test"
+        ])
+        .status
+        .success());
+    assert!(text(&e.run(&["hist", "stats", "--slow"]).stdout).contains("4200ms"));
+    assert!(text(&e.run(&["hist", "stats", "--failed"]).stdout).contains("cargo test"));
+
+    // `[env_loader] auto = true` + `[safety] confirm_dangerous = true` + custom patterns syntax checks
     std::fs::write(
         e.cfg(),
-        "[env_loader]\nauto = true\n[safety]\nsandbox_segments = true\n",
+        "[env_loader]\nauto = true\n[safety]\nconfirm_dangerous = true\npatterns = [\"kubectl delete\"]\nsandbox_segments = true\n",
     )
     .expect("write env_loader config");
     for (sh, ext) in [
@@ -461,6 +514,14 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
         let script = e.dir.join("cache/shellcraft").join(ext);
         let body = std::fs::read_to_string(&script).expect("read script");
         assert!(body.contains("shellcraft env export --shell"));
+        assert!(
+            body.contains("kubectl delete"),
+            "{sh} missing custom safety pattern"
+        );
+        assert!(
+            body.contains("_sc_snip_widget"),
+            "{sh} missing Alt-S snippet widget"
+        );
         if Command::new(sh).arg("--version").output().is_ok() {
             assert!(
                 Command::new(sh)
@@ -468,7 +529,7 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
                     .status()
                     .expect("syntax check")
                     .success(),
-                "{sh} -n failed on env_loader script"
+                "{sh} -n failed on env_loader + safety script"
             );
         }
     }

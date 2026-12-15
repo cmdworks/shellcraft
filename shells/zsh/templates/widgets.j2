@@ -19,19 +19,32 @@ if command -v shellcraft >/dev/null; then
     sel=$(command shellcraft files --dirs | command shellcraft pick) || { zle reset-prompt; return 0 }
     cd -- "$sel" && zle reset-prompt
   }
-  zle -N _sc_file_widget; zle -N _sc_cd_widget
+  _sc_snip_widget() {
+    local sel
+    sel=$(command shellcraft snip pick) || { zle reset-prompt; return 0 }
+    LBUFFER+="$sel"
+    zle reset-prompt
+  }
+  zle -N _sc_file_widget; zle -N _sc_cd_widget; zle -N _sc_snip_widget
   bindkey '^T' _sc_file_widget
   bindkey '\ec' _sc_cd_widget
   bindkey 'ç' _sc_cd_widget  # Option+C in macOS Terminal
+  bindkey '\es' _sc_snip_widget
 fi
 {%- if safety.confirm_dangerous %}
 {% raw %}# --- safety guard: ask before running high-blast-radius commands ---
 _sc_safe_accept() {
-  local b="$BUFFER"
+  local b="$BUFFER" hit=0
   if [[ $b == *'rm -rf /'* || $b == *'rm -fr /'* || $b == *'rm -rf ~'* || $b == *'rm -rf \*'* \
      || $b == *'chmod -R 777 /'* || $b == *'dd '*'of=/dev/'* \
      || ( $b == *'git push'* && ( $b == *' --force'* || $b == *' -f '* ) && ( $b == *' main'* || $b == *' master'* ) ) \
      || ( ( $b == *'curl '* || $b == *'wget '* ) && ( $b == *'| sh'* || $b == *'| bash'* || $b == *'| zsh'* ) ) ]]; then
+    hit=1
+  fi{% endraw %}
+{%- for pat in safety.patterns %}
+  [[ $b == *{{ pat|q }}* ]] && hit=1
+{%- endfor %}
+{% raw %}  if (( hit )); then
     local ans=""
     zle -M "shellcraft safety: dangerous command — press y to run, any other key to cancel"
     read -k 1 ans

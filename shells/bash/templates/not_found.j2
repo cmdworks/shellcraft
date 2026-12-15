@@ -6,5 +6,12 @@ if command -v shellcraft >/dev/null; then
     command shellcraft suggest --pretty -- "$1"
     return 127
   }
+  fix() {
+    local s ans
+    s=$(command shellcraft fix 2>/dev/null) || { echo "fix: no suggestion" >&2; return 1; }
+    printf 'fix: %s [y/N] ' "$s" >&2
+    read -r ans
+    case $ans in [yY]*) eval "$s" ;; esac
+  }
 fi
 

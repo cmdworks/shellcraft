@@ -419,10 +419,17 @@ if command -v shellcraft >/dev/null; then
     sel=$(command shellcraft files --dirs | command shellcraft pick) || { zle reset-prompt; return 0 }
     cd -- "$sel" && zle reset-prompt
   }
-  zle -N _sc_file_widget; zle -N _sc_cd_widget
+  _sc_snip_widget() {
+    local sel
+    sel=$(command shellcraft snip pick) || { zle reset-prompt; return 0 }
+    LBUFFER+="$sel"
+    zle reset-prompt
+  }
+  zle -N _sc_file_widget; zle -N _sc_cd_widget; zle -N _sc_snip_widget
   bindkey '^T' _sc_file_widget
   bindkey '\ec' _sc_cd_widget
   bindkey 'ç' _sc_cd_widget  # Option+C in macOS Terminal
+  bindkey '\es' _sc_snip_widget
 fi
 # --- user keys ---
 bindkey '^G' push-line
@@ -491,10 +498,9 @@ if command -v shellcraft >/dev/null; then
     return 127
   }
   fix() {
-    local last=${$(fc -ln -1)# } first s
-    first=${last%% *}
-    s=$(command shellcraft suggest -- "$first" | head -1) || { echo "fix: no suggestion for $first" >&2; return 1; }
-    print -z -- "$s${last#$first}"
+    local last=${$(fc -ln -1)# } s
+    s=$(command shellcraft fix --cmd "$last" --exit "${_sc_last_status:-1}" 2>/dev/null || command shellcraft fix 2>/dev/null) || { echo "fix: no suggestion for: $last" >&2; return 1; }
+    print -z -- "$s"
   }
 fi
 

@@ -1,21 +1,24 @@
-//! `shellcraft env`: trust-approved per-directory `.env` loader (`allow`, `deny`, `status`, `export`).
+//! `shellcraft env`: direnv-style trust-approved per-directory environment loader
+//! (`allow`, `deny`, `status`, `list`, `export`).
 //!
-//! A `.env` file is only exported after its exact canonical path and SHA-256 content hash have been
-//! approved via `shellcraft env allow`. Any edit to the file invalidates the approval until the
-//! user reviews and re-allows it.
+//! By default searches for `.shellenv` (configurable via `[env_loader] files = [...]`), walking
+//! upward from the current directory. A file is only exported after its exact canonical path and
+//! SHA-256 content hash have been approved via `shellcraft env allow`. Any edit invalidates the
+//! approval until re-allowed. Leaving a directory cleanly restores previous values and unsets
+//! newly added keys.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use sha2::{Digest, Sha256};
-use shellcraft_core::paths;
+use shellcraft_core::{cache, paths, Config};
 use shellcraft_shell::{quote_for, ShellKind};
 
 /// Environment variable names that can hijack dynamic loading or shell execution and are never
-/// exported from `.env`.
+/// exported from env files.
 const BLOCKED_KEYS: &[&str] = &[
     "LD_PRELOAD",
     "LD_LIBRARY_PATH",
@@ -30,31 +33,40 @@ const BLOCKED_KEYS: &[&str] = &[
     "SHELLOPTS",
     "BASHOPTS",
     "PS4",
+    "_SC_ENV_FILE",
+    "_SC_ENV_HASH",
+    "_SC_ENV_DIFF",
 ];
+
+const VAR_FILE: &str = "_SC_ENV_FILE";
+const VAR_HASH: &str = "_SC_ENV_HASH";
+const VAR_DIFF: &str = "_SC_ENV_DIFF";
 
 #[derive(Subcommand)]
 pub enum EnvCmd {
-    /// Trust a `.env` file (defaults to `./.env`) by recording its SHA-256
+    /// Trust an env file (defaults to `./.shellenv` or first configured `[env_loader] files`)
     Allow {
-        /// Path to a `.env` file or directory containing `.env`
+        /// Path to an env file or directory containing one
         path: Option<PathBuf>,
     },
-    /// Revoke trust for a `.env` file (defaults to `./.env`)
+    /// Revoke trust for an env file
     Deny {
-        /// Path to a `.env` file or directory containing `.env`
+        /// Path to an env file or directory containing one
         path: Option<PathBuf>,
     },
-    /// Show whether a `.env` file is trusted, modified, or untrusted
+    /// Show whether the current directory's env file is trusted, modified, or untrusted
     Status {
-        /// Path to a `.env` file or directory containing `.env`
+        /// Path to an env file or directory containing one
         path: Option<PathBuf>,
     },
-    /// Emit shell export statements for an approved `.env` (prints nothing if unapproved)
+    /// List all trusted env files and their current verification status
+    List,
+    /// Emit shell export/unset statements for enter/leave transitions
     Export {
         /// Target shell: zsh, bash, fish, nu, pwsh
         #[arg(long, default_value = "zsh")]
         shell: String,
-        /// Directory containing `.env` (defaults to current directory)
+        /// Directory to evaluate (defaults to current directory)
         dir: Option<PathBuf>,
     },
 }
@@ -63,6 +75,23 @@ fn store_path() -> Result<PathBuf> {
     let dir =
         paths::data_dir(|k| std::env::var(k).ok()).context("cannot locate data dir: set HOME")?;
     Ok(dir.join("env-allow.tsv"))
+}
+
+fn configured_files(config_path: &Path) -> Vec<String> {
+    let cached = paths::cache_dir(|k| std::env::var(k).ok())
+        .and_then(|c| cache::load(&c.join("config.bin"), config_path));
+    let cfg = cached
+        .or_else(|| {
+            fs::read_to_string(config_path)
+                .ok()
+                .and_then(|t| Config::from_toml(&t).ok())
+        })
+        .unwrap_or_default();
+    if cfg.env_loader.files.is_empty() {
+        vec![".shellenv".to_string()]
+    } else {
+        cfg.env_loader.files
+    }
 }
 
 fn load_allowlist(path: &Path) -> BTreeMap<String, String> {
@@ -92,25 +121,117 @@ fn save_allowlist(path: &Path, map: &BTreeMap<String, String>) -> Result<()> {
     Ok(())
 }
 
-fn resolve_env_file(path: Option<PathBuf>) -> Result<PathBuf> {
-    let base = match path {
-        Some(p) if p.is_dir() => p.join(".env"),
-        Some(p) => p,
-        None => std::env::current_dir()?.join(".env"),
-    };
-    Ok(base)
+/// Walk upward from `start` for the first directory containing any filename in `files`.
+fn find_env_file(start: &Path, files: &[String]) -> Option<PathBuf> {
+    let mut cur = start;
+    loop {
+        for name in files {
+            let cand = cur.join(name);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+        cur = cur.parent()?;
+    }
+}
+
+fn resolve_target_file(path: Option<PathBuf>, files: &[String], walk_up: bool) -> Result<PathBuf> {
+    let default_name = files.first().map_or(".shellenv", String::as_str);
+    match path {
+        Some(p) if p.is_dir() => {
+            if walk_up {
+                if let Some(found) = find_env_file(&p, files) {
+                    return Ok(found);
+                }
+            } else {
+                for name in files {
+                    let cand = p.join(name);
+                    if cand.is_file() {
+                        return Ok(cand);
+                    }
+                }
+            }
+            Ok(p.join(default_name))
+        }
+        Some(p) => Ok(p),
+        None => {
+            let cwd = std::env::current_dir()?;
+            if walk_up {
+                if let Some(found) = find_env_file(&cwd, files) {
+                    return Ok(found);
+                }
+            } else {
+                for name in files {
+                    let cand = cwd.join(name);
+                    if cand.is_file() {
+                        return Ok(cand);
+                    }
+                }
+            }
+            Ok(cwd.join(default_name))
+        }
+    }
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     let digest = hasher.finalize();
-    let mut hex = String::with_capacity(64);
-    for b in digest {
+    encode_hex(&digest)
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
         use std::fmt::Write as _;
         let _ = write!(&mut hex, "{b:02x}");
     }
     hex
+}
+
+fn decode_hex(s: &str) -> Option<String> {
+    if s.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(s.len() / 2);
+    let bytes = s.as_bytes();
+    for pair in bytes.chunks_exact(2) {
+        let hi = (pair[0] as char).to_digit(16)?;
+        let lo = (pair[1] as char).to_digit(16)?;
+        out.push(((hi << 4) | lo) as u8);
+    }
+    String::from_utf8(out).ok()
+}
+
+fn parse_diff(raw: &str) -> BTreeMap<String, Option<String>> {
+    let mut map = BTreeMap::new();
+    for entry in raw.split(';').filter(|s| !s.is_empty()) {
+        if let Some(key) = entry.strip_prefix("U:") {
+            if valid_key(key) {
+                map.insert(key.to_string(), None);
+            }
+        } else if let Some(rest) = entry.strip_prefix("S:") {
+            if let Some((key, hex)) = rest.split_once('=') {
+                if valid_key(key) {
+                    if let Some(val) = decode_hex(hex) {
+                        map.insert(key.to_string(), Some(val));
+                    }
+                }
+            }
+        }
+    }
+    map
+}
+
+fn encode_diff(entries: &BTreeMap<String, Option<String>>) -> String {
+    let mut parts = Vec::with_capacity(entries.len());
+    for (k, v) in entries {
+        match v {
+            None => parts.push(format!("U:{k}")),
+            Some(prev) => parts.push(format!("S:{k}={}", encode_hex(prev.as_bytes()))),
+        }
+    }
+    parts.join(";")
 }
 
 fn valid_key(k: &str) -> bool {
@@ -151,7 +272,6 @@ fn unquote_value(raw: &str) -> String {
         }
         return out;
     }
-    // Unquoted value: strip trailing `# comment` if preceded by whitespace.
     let mut prev_ws = false;
     for (idx, ch) in v.char_indices() {
         if ch == '#' && prev_ws {
@@ -162,8 +282,8 @@ fn unquote_value(raw: &str) -> String {
     v.to_string()
 }
 
-/// Parse `.env` text into `(key, value)` pairs, skipping comments, invalid identifiers, and
-/// dangerous loader/shell variables.
+/// Parse `.shellenv` / `.env` text into `(key, value)` pairs, skipping comments, invalid
+/// identifiers, and dangerous loader/shell variables.
 pub fn parse_dotenv(text: &str) -> Vec<(String, String)> {
     let mut pairs = Vec::new();
     for line in text.lines() {
@@ -197,11 +317,43 @@ fn format_export(shell: ShellKind, key: &str, value: &str) -> String {
     }
 }
 
-pub fn run(cmd: EnvCmd) -> Result<()> {
+fn format_unset(shell: ShellKind, key: &str) -> String {
+    match shell {
+        ShellKind::Zsh | ShellKind::Bash => format!("unset {key}"),
+        ShellKind::Fish => format!("set -e {key}"),
+        ShellKind::Nushell => format!("hide-env -i {key}"),
+        ShellKind::Pwsh => format!("Remove-Item Env:{key} -ErrorAction SilentlyContinue"),
+    }
+}
+
+fn emit_unload(
+    shell: ShellKind,
+    prev_diff: &BTreeMap<String, Option<String>>,
+    skip: &BTreeSet<String>,
+    clear_meta: bool,
+) {
+    for (k, prev) in prev_diff {
+        if skip.contains(k) {
+            continue;
+        }
+        match prev {
+            None => println!("{}", format_unset(shell, k)),
+            Some(v) => println!("{}", format_export(shell, k, v)),
+        }
+    }
+    if clear_meta {
+        println!("{}", format_unset(shell, VAR_FILE));
+        println!("{}", format_unset(shell, VAR_HASH));
+        println!("{}", format_unset(shell, VAR_DIFF));
+    }
+}
+
+pub fn run(config_path: &Path, cmd: EnvCmd) -> Result<()> {
     let store = store_path()?;
+    let files = configured_files(config_path);
     match cmd {
         EnvCmd::Allow { path } => {
-            let file = resolve_env_file(path)?;
+            let file = resolve_target_file(path, &files, false)?;
             let canon = fs::canonicalize(&file)
                 .with_context(|| format!("cannot find {}", file.display()))?;
             let bytes =
@@ -214,7 +366,7 @@ pub fn run(cmd: EnvCmd) -> Result<()> {
             Ok(())
         }
         EnvCmd::Deny { path } => {
-            let file = resolve_env_file(path)?;
+            let file = resolve_target_file(path, &files, false)?;
             let key = fs::canonicalize(&file)
                 .unwrap_or(file)
                 .to_string_lossy()
@@ -229,9 +381,9 @@ pub fn run(cmd: EnvCmd) -> Result<()> {
             Ok(())
         }
         EnvCmd::Status { path } => {
-            let file = resolve_env_file(path)?;
+            let file = resolve_target_file(path, &files, true)?;
             if !file.is_file() {
-                println!("no .env at {}", file.display());
+                println!("no env file found (searched: {})", files.join(", "));
                 return Ok(());
             }
             let canon = fs::canonicalize(&file)?;
@@ -258,30 +410,85 @@ pub fn run(cmd: EnvCmd) -> Result<()> {
             }
             Ok(())
         }
+        EnvCmd::List => {
+            let map = load_allowlist(&store);
+            if map.is_empty() {
+                println!("no trusted env files (`shellcraft env allow`)");
+                return Ok(());
+            }
+            for (path, saved_hash) in &map {
+                let p = Path::new(path);
+                let state = match fs::read(p) {
+                    Err(_) => "missing",
+                    Ok(bytes) if sha256_hex(&bytes) == *saved_hash => "allowed",
+                    Ok(_) => "modified",
+                };
+                println!("{state:<9} {path}  ({})", &saved_hash[..12]);
+            }
+            Ok(())
+        }
         EnvCmd::Export { shell, dir } => {
             let Some(kind) = ShellKind::parse(&shell) else {
                 bail!("unknown shell `{shell}` (expected zsh, bash, fish, nu, or pwsh)");
             };
-            let file = match dir {
-                Some(d) => d.join(".env"),
-                None => std::env::current_dir()?.join(".env"),
+            let base = match dir {
+                Some(d) => d,
+                None => std::env::current_dir()?,
             };
-            if !file.is_file() {
+            let prev_file = std::env::var(VAR_FILE).unwrap_or_default();
+            let prev_hash = std::env::var(VAR_HASH).unwrap_or_default();
+            let prev_diff = parse_diff(&std::env::var(VAR_DIFF).unwrap_or_default());
+            let allowlist = load_allowlist(&store);
+
+            let Some(found) = find_env_file(&base, &files) else {
+                if !prev_file.is_empty() {
+                    emit_unload(kind, &prev_diff, &BTreeSet::new(), true);
+                }
                 return Ok(());
-            }
-            let canon = fs::canonicalize(&file)?;
+            };
+            let canon = fs::canonicalize(&found)?;
+            let canon_str = canon.to_string_lossy().into_owned();
             let bytes = fs::read(&canon)?;
             let hash = sha256_hex(&bytes);
-            let map = load_allowlist(&store);
-            match map.get(canon.to_string_lossy().as_ref()) {
+
+            // Fast no-op when already loaded with the exact same file & hash and still trusted.
+            if prev_file == canon_str
+                && prev_hash == hash
+                && allowlist.get(&canon_str).is_some_and(|h| h == &hash)
+            {
+                return Ok(());
+            }
+
+            match allowlist.get(&canon_str) {
                 Some(saved) if saved == &hash => {
                     let text = String::from_utf8_lossy(&bytes);
-                    for (k, v) in parse_dotenv(&text) {
-                        println!("{}", format_export(kind, &k, &v));
+                    let pairs = parse_dotenv(&text);
+                    let new_keys: BTreeSet<String> = pairs.iter().map(|(k, _)| k.clone()).collect();
+                    if !prev_file.is_empty() {
+                        emit_unload(kind, &prev_diff, &new_keys, false);
                     }
+                    let mut next_diff = BTreeMap::new();
+                    for (k, v) in &pairs {
+                        let baseline = if let Some(prev) = prev_diff.get(k) {
+                            prev.clone()
+                        } else {
+                            std::env::var(k).ok()
+                        };
+                        next_diff.entry(k.clone()).or_insert(baseline);
+                        println!("{}", format_export(kind, k, v));
+                    }
+                    println!("{}", format_export(kind, VAR_FILE, &canon_str));
+                    println!("{}", format_export(kind, VAR_HASH, &hash));
+                    println!(
+                        "{}",
+                        format_export(kind, VAR_DIFF, &encode_diff(&next_diff))
+                    );
                     Ok(())
                 }
                 Some(_) => {
+                    if !prev_file.is_empty() {
+                        emit_unload(kind, &prev_diff, &BTreeSet::new(), true);
+                    }
                     eprintln!(
                         "shellcraft env: {} changed since allow (run `shellcraft env allow`)",
                         canon.display()
@@ -289,6 +496,9 @@ pub fn run(cmd: EnvCmd) -> Result<()> {
                     Ok(())
                 }
                 None => {
+                    if !prev_file.is_empty() {
+                        emit_unload(kind, &prev_diff, &BTreeSet::new(), true);
+                    }
                     eprintln!(
                         "shellcraft env: {} is not allowed (run `shellcraft env allow`)",
                         canon.display()
@@ -314,6 +524,7 @@ QUOTED='hello world'
 TRAILING=foo # inline comment
 LD_PRELOAD=/tmp/evil.so
 DYLD_INSERT_LIBRARIES=/tmp/evil.dylib
+_SC_ENV_DIFF=tamper
 123BAD=nope
 IFS=:
 "#;
@@ -330,14 +541,25 @@ IFS=:
     }
 
     #[test]
-    fn format_export_quotes_per_shell() {
+    fn diff_round_trips_unset_and_restored_values() {
+        let mut diff = BTreeMap::new();
+        diff.insert("NEW_VAR".to_string(), None);
+        diff.insert("OLD_VAR".to_string(), Some("a;b=c\nline2".to_string()));
+        let encoded = encode_diff(&diff);
+        assert_eq!(parse_diff(&encoded), diff);
+    }
+
+    #[test]
+    fn format_export_and_unset_per_shell() {
         assert_eq!(
             format_export(ShellKind::Zsh, "FOO", "a b"),
             "export FOO='a b'"
         );
+        assert_eq!(format_unset(ShellKind::Zsh, "FOO"), "unset FOO");
         assert_eq!(
             format_export(ShellKind::Fish, "FOO", "a b"),
             "set -gx FOO 'a b'"
         );
+        assert_eq!(format_unset(ShellKind::Fish, "FOO"), "set -e FOO");
     }
 }

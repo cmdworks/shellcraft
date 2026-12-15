@@ -9,7 +9,7 @@ if command -v shellcraft >/dev/null; then
     ( command shellcraft hook cd >/dev/null 2>&1 & )
 {%- endif %}
 {%- if env_loader.auto %}
-    [ -f .env ] && eval "$(command shellcraft env export --shell bash)"
+    local _sc_e; _sc_e=$(command shellcraft env export --shell bash) && [ -n "$_sc_e" ] && eval "$_sc_e"
 {%- endif %}
   }
   case ";${PROMPT_COMMAND-};" in *";_sc_jump_hook;"*) ;; *) PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND;}_sc_jump_hook" ;; esac

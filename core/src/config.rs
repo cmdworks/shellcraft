@@ -227,19 +227,32 @@ impl Default for CompletionSection {
 pub struct SafetySection {
     /// Ask for confirmation before running high-blast-radius commands (`rm -rf /`, `curl | sh`, ...).
     pub confirm_dangerous: bool,
+    /// Extra command substrings to confirm when `confirm_dangerous = true` (e.g. `kubectl delete`).
+    pub patterns: Vec<String>,
     /// Run external prompt segment processes under OS-native read-only sandboxing (`sandbox-exec`
     /// on macOS, `bwrap` on Linux when installed): no network, no writes outside cache/tmp, no
     /// access to `~/.ssh`, `~/.aws`, `~/.gnupg` or `~/.kube`.
     pub sandbox_segments: bool,
 }
 
-/// `[env_loader]` section: trust-approved per-directory `.env` loading on `cd`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// `[env_loader]` section: direnv-style trust-approved per-directory environment loading on `cd`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct EnvLoaderSection {
-    /// Automatically export variables from an approved `.env` file when entering a directory
+    /// Automatically load/unload variables from approved env files when changing directories
     /// (`shellcraft env allow`).
     pub auto: bool,
+    /// File names searched (walking up from the current directory). Defaults to `[".shellenv"]`.
+    pub files: Vec<String>,
+}
+
+impl Default for EnvLoaderSection {
+    fn default() -> Self {
+        Self {
+            auto: false,
+            files: vec![".shellenv".to_string()],
+        }
+    }
 }
 
 /// `[notify]` section: terminal notifications when a long-running command finishes.

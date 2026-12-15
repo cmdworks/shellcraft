@@ -200,16 +200,60 @@ impl Db {
 
     /// `(total, failed, top 10 commands by count)`.
     pub fn stats(&self) -> Result<Stats> {
-        let (total, failed): (i64, i64) = self.conn.query_row(
-            "SELECT COUNT(*), COALESCE(SUM(exit != 0), 0) FROM history",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        let mut stmt = self.conn.prepare(
-            "SELECT cmd, COUNT(*) AS n FROM history GROUP BY cmd ORDER BY n DESC, cmd ASC LIMIT 10",
-        )?;
+        self.stats_filtered(None, false, false)
+    }
+
+    /// `(total, failed, top 10)` optionally scoped to `cwd`, sorted by max duration (`slow`) or
+    /// filtered to failed commands (`failed_only`).
+    pub fn stats_filtered(
+        &self,
+        cwd: Option<&str>,
+        slow: bool,
+        failed_only: bool,
+    ) -> Result<Stats> {
+        let (total, failed): (i64, i64) = match cwd {
+            Some(c) => self.conn.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(exit != 0), 0) FROM history WHERE cwd = ?1",
+                params![c],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?,
+            None => self.conn.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(exit != 0), 0) FROM history",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?,
+        };
+        let mut conds: Vec<&str> = Vec::new();
+        let mut values: Vec<Value> = Vec::new();
+        if let Some(c) = cwd {
+            conds.push("cwd = ?");
+            values.push(Value::Text(c.to_string()));
+        }
+        if failed_only {
+            conds.push("exit != 0");
+        }
+        if slow {
+            conds.push("dur > 0");
+        }
+        let where_sql = if conds.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", conds.join(" AND "))
+        };
+        let sql = if slow {
+            format!(
+                "SELECT cmd, MAX(dur) AS m FROM history {where_sql} GROUP BY cmd ORDER BY m DESC, cmd ASC LIMIT 10"
+            )
+        } else {
+            format!(
+                "SELECT cmd, COUNT(*) AS n FROM history {where_sql} GROUP BY cmd ORDER BY n DESC, cmd ASC LIMIT 10"
+            )
+        };
+        let mut stmt = self.conn.prepare(&sql)?;
         let top = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?
+            .query_map(params_from_iter(values), |r| {
+                Ok((r.get(0)?, r.get::<_, i64>(1)? as u64))
+            })?
             .collect::<std::result::Result<_, _>>()?;
         Ok((total as u64, failed as u64, top))
     }

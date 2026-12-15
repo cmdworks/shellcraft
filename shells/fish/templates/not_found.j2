@@ -5,11 +5,10 @@ if command -q shellcraft
   end
   function fix
     set -l last $history[1]
-    set -l parts (string split -m 1 ' ' -- $last)
-    set -l s (command shellcraft suggest -- $parts[1] | head -1); or begin
-      echo "fix: no suggestion for $parts[1]" >&2; return 1
+    set -l s (command shellcraft fix --cmd "$last" 2>/dev/null; or command shellcraft fix 2>/dev/null); or begin
+      echo "fix: no suggestion for: $last" >&2; return 1
     end
-    commandline -r -- "$s $parts[2]"
+    commandline -r -- "$s"
   end
 end
 

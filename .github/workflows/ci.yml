@@ -54,3 +54,13 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y zsh fish; else brew install fish; fi
       - run: python3 scripts/sweep/run.py ${{ matrix.shell }}
+
+  budgets:
+    name: release size & hot-path budget
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - run: python3 scripts/bench/check-budgets.py

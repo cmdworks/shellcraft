@@ -6,7 +6,7 @@ if command -q shellcraft
     command shellcraft hook cd >/dev/null 2>&1 &
 {%- endif %}
 {%- if env_loader.auto %}
-    test -f .env; and command shellcraft env export --shell fish | source
+    command shellcraft env export --shell fish | source
 {%- endif %}
   end
   function j

@@ -363,7 +363,7 @@ fn main() -> Result<()> {
         Command::Theme { name, shell } => theme::run(&config_path()?, name, shell.as_deref()),
         Command::Alias { cmd } => alias::run(&config_path()?, cmd),
         Command::Snip { cmd } => snip::run(cmd),
-        Command::Env { cmd } => env_loader::run(cmd),
+        Command::Env { cmd } => env_loader::run(&config_path()?, cmd),
         Command::Fix { cmd, exit } => run_fix(cmd, exit),
         Command::Suggest(a) => shellcraft_not_found::run(a),
         Command::Install(a) => with_host(&builtin_commands(), true, |h| {

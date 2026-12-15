@@ -183,8 +183,40 @@ if command -q shellcraft
     and cd -- $sel
     commandline -f repaint
   end
+  function _sc_snip_widget
+    set -l sel (command shellcraft snip pick)
+    and commandline -i -- $sel
+    commandline -f repaint
+  end
   bind \ct _sc_file_widget
   bind \ec _sc_cd_widget
   bind ç _sc_cd_widget  # Option+C in macOS Terminal
+  bind \es _sc_snip_widget
+{%- if safety.confirm_dangerous %}
+  function _sc_safe_accept
+    set -l b (commandline)
+    set -l hit 0
+    if string match -q '*rm -rf /*' -- "$b"; or string match -q '*rm -fr /*' -- "$b"; or string match -q '*rm -rf ~*' -- "$b"; or string match -q '*chmod -R 777 /*' -- "$b"; or string match -q '*dd *of=/dev/*' -- "$b"
+      set hit 1
+    else if string match -q '*git push*' -- "$b"; and begin; string match -q '* --force*' -- "$b"; or string match -q '* -f *' -- "$b"; end; and begin; string match -q '* main*' -- "$b"; or string match -q '* master*' -- "$b"; end
+      set hit 1
+    else if begin; string match -q '*curl *' -- "$b"; or string match -q '*wget *' -- "$b"; end; and begin; string match -q '*| sh*' -- "$b"; or string match -q '*| bash*' -- "$b"; or string match -q '*| zsh*' -- "$b"; end
+      set hit 1
+    end
+{%- for pat in safety.patterns %}
+    string match -q -- '*'{{ pat|q }}'*' "$b"; and set hit 1
+{%- endfor %}
+    if test "$hit" -eq 1
+      read -n 1 -P "shellcraft safety: dangerous command — press y to run: " ans
+      if not string match -qi y -- "$ans"
+        commandline -f repaint
+        return
+      end
+    end
+    commandline -f execute
+  end
+  bind \r _sc_safe_accept
+  bind \n _sc_safe_accept
+{%- endif %}
 end
 

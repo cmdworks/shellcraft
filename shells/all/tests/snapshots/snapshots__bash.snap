@@ -211,9 +211,16 @@ if command -v shellcraft >/dev/null; then
     READLINE_LINE="cd -- $q"
     READLINE_POINT=${#READLINE_LINE}
   }
+  _sc_snip_widget() {
+    local sel
+    sel=$(command shellcraft snip pick) || return 0
+    READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT}$sel${READLINE_LINE:$READLINE_POINT}"
+    READLINE_POINT=$((READLINE_POINT + ${#sel}))
+  }
   bind -x '"\C-t": _sc_file_widget'
   bind -x '"\ec": _sc_cd_widget'
   bind -x '"ç": _sc_cd_widget'  # Option+C in macOS Terminal
+  bind -x '"\es": _sc_snip_widget'
 fi
 
 # --- user keys ---
@@ -271,6 +278,13 @@ if command -v shellcraft >/dev/null; then
     type -P shellcraft >/dev/null || { echo "bash: $1: command not found" >&2; return 127; }
     command shellcraft suggest --pretty -- "$1"
     return 127
+  }
+  fix() {
+    local s ans
+    s=$(command shellcraft fix 2>/dev/null) || { echo "fix: no suggestion" >&2; return 1; }
+    printf 'fix: %s [y/N] ' "$s" >&2
+    read -r ans
+    case $ans in [yY]*) eval "$s" ;; esac
   }
 fi
 

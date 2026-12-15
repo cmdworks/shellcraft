@@ -9,7 +9,7 @@ if command -v shellcraft >/dev/null; then
   chpwd_functions+=(_sc_hook_cd)
 {%- endif %}
 {%- if env_loader.auto %}
-  _sc_env_auto() { [[ -f .env ]] && eval "$(command shellcraft env export --shell zsh)"; }
+  _sc_env_auto() { local _e; _e=$(command shellcraft env export --shell zsh) && [[ -n $_e ]] && eval "$_e"; }
   chpwd_functions+=(_sc_env_auto)
   _sc_env_auto
 {%- endif %}

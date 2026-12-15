@@ -36,12 +36,12 @@ Install flags for tools: `--dry-run`, `--native` (download a checksummed release
 | Command | What it does |
 | :--- | :--- |
 | `j <words>`, `ji <words>` (shell functions) | jump to a frecent or pinned directory; `ji` picks from a list. Backed by `jump add\|query\|list\|remove\|prune\|pin\|unpin\|pins` |
-| `hist add\|search\|list\|stats\|suggest\|recent\|import\|prune\|scrub` | command history (Ctrl-R); `import` loads zsh/bash/fish history; `prune` trims old/failed/matching entries; `scrub` removes inline secrets |
+| `hist add\|search\|list\|stats\|suggest\|recent\|import\|prune\|scrub` | command history (Ctrl-R); `stats [--slow\|--failed\|--here]`; `import` loads zsh/bash/fish history; `prune` trims old/failed/matching entries; `scrub` removes inline secrets |
 | `theme [name]` | list themes or switch one (recolours prompt, fzf, bat, `LS_COLORS` and shell highlighting) |
 | `alias [list\|add\|remove]` | list, add or remove aliases in `shellcraft.toml` and re-apply |
-| `snip [list\|add\|remove\|pick]` | save, list, remove or fuzzy-pick reusable command snippets |
-| `env allow\|deny\|status\|export` | trust-approved per-directory `.env` loader (SHA-256 verified; optional `[env_loader] auto = true`) |
-| `fix [--cmd CMD] [--exit N]` | deterministic recovery suggestion for the last failed command (typos, `sudo`, `git push --set-upstream`, missing `cd` target) |
+| `snip [list\|add\|remove\|pick]` | save, list, remove or fuzzy-pick reusable command snippets (`Alt-S` in zsh/bash/fish) |
+| `env allow\|deny\|status\|list\|export` | direnv-style trust-approved per-directory `.shellenv` loader (SHA-256 verified, upward search, clean enter/leave restore/unset; optional `[env_loader] auto = true`, `files = [".shellenv"]`) |
+| `fix [--cmd CMD] [--exit N]` | deterministic recovery suggestion for the last failed command (wired into the `fix` shell function in zsh/bash/fish) |
 | `cheat [topic]` | cheat sheets (`shellcraft` is built in, the rest come from the `cheats` plugin) |
 | `pick [--query Q] [--filter Q] [--preview CMD]` | streaming fuzzy picker for lines on stdin with optional preview pane |
 | `files [path] [--dirs]` | list files or directories, honouring `.gitignore` |

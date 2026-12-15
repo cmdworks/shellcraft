@@ -109,7 +109,7 @@ impl Requirement {
 
 /// Names of the bundled plugins; an installed plugin may not take them. `shellcraft-bundled` has a
 /// test that keeps this list equal to the plugins it ships.
-pub const RESERVED: &[&str] = &["git", "versions"];
+pub const RESERVED: &[&str] = &["git", "versions", "kube"];
 
 /// Gate for a segment: show it only when one of these files exists in the project.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
