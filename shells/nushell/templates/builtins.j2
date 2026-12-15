@@ -1,15 +1,42 @@
 # --- history, jump, prompt, widgets, command-not-found (built in) ---
+def _sc_nu_quote [s: string] {
+    if ($s =~ '[^A-Za-z0-9_./:@=-]') { ($s | to nuon) } else { $s }
+}
+{%- if not atuin %}
+def _sc_widget_hist [] {
+    let r = (^shellcraft hist search | ^shellcraft pick --query (commandline) | complete)
+    if $r.exit_code == 0 { commandline edit --replace ($r.stdout | str trim -r -c "\n" | str trim -r -c "\r") }
+}
+{%- endif %}
+def _sc_widget_files [] {
+    let r = (^shellcraft files | ^shellcraft pick | complete)
+    if $r.exit_code == 0 { commandline edit --insert (_sc_nu_quote ($r.stdout | str trim -r -c "\n" | str trim -r -c "\r")) }
+}
+def --env _sc_widget_cd [] {
+    let r = (^shellcraft files --dirs | ^shellcraft pick | complete)
+    if $r.exit_code == 0 { cd ($r.stdout | str trim -r -c "\n" | str trim -r -c "\r") }
+}
 $env.config.hooks.pre_execution = ($env.config.hooks.pre_execution? | default [] | append {|| $env._sc_cmd = (commandline) })
 $env.config.hooks.pre_prompt = ($env.config.hooks.pre_prompt? | default [] | append {||
     let cmd = ($env._sc_cmd? | default "")
     # the Ctrl-R/T/Alt-C widgets run as host commands; they are not history
-    if ($cmd | str trim | is-not-empty) and not ($cmd | str starts-with "commandline edit") and not ($cmd | str starts-with "cd (^shellcraft") {
-        ^shellcraft hist add --exit ($env.LAST_EXIT_CODE? | default 0) --duration ($env.CMD_DURATION_MS? | default 0 | into int) --cwd $env.PWD -- $cmd
+    if ($cmd | str trim | is-not-empty) and not ($cmd | str starts-with "_sc_widget_") {
+        let ec = ($env.LAST_EXIT_CODE? | default 0)
+        let ms = ($env.CMD_DURATION_MS? | default 0 | into int)
+        ^shellcraft hist add --exit $ec --duration $ms --cwd $env.PWD -- $cmd
+{%- if "post" in hook_events %}
+        ^shellcraft hook post --exit $ec --duration $ms --cmd $cmd
+{%- endif %}
         $env._sc_cmd = ""
     }
 })
 $env.config.hooks.env_change = ($env.config.hooks.env_change? | default {})
-$env.config.hooks.env_change.PWD = ($env.config.hooks.env_change.PWD? | default [] | append {|before, after| ^shellcraft jump add -- $after })
+$env.config.hooks.env_change.PWD = ($env.config.hooks.env_change.PWD? | default [] | append {|before, after|
+    ^shellcraft jump add -- $after
+{%- if "cd" in hook_events %}
+    ^shellcraft hook cd --old ($before | default "")
+{%- endif %}
+})
 $env.config.hooks.command_not_found = {|cmd|
     let s = (^shellcraft suggest -- $cmd | complete)
     if $s.exit_code == 0 { $"did you mean: ($s.stdout | lines | str join ', ')?" }
@@ -19,18 +46,21 @@ $env.PROMPT_INDICATOR = ""
 $env.PROMPT_INDICATOR_VI_INSERT = ""
 $env.PROMPT_INDICATOR_VI_NORMAL = ""
 $env.PROMPT_MULTILINE_INDICATOR = "::: "
-$env.PROMPT_COMMAND_RIGHT = ""
-$env.PROMPT_COMMAND = {||
+{% if layout_custom %}$env.PROMPT_COMMAND_RIGHT = {||
+    ^shellcraft prompt --shell nu --right --status ($env.LAST_EXIT_CODE? | default 0) --duration ($env.CMD_DURATION_MS? | default 0 | into int) --jobs (job list | length)
+}
+{% else %}$env.PROMPT_COMMAND_RIGHT = ""
+{% endif %}$env.PROMPT_COMMAND = {||
     let remote = if ($env.SSH_CONNECTION? | is-not-empty) { ["--remote" $"($env.USER? | default '')@(^hostname -s | str trim)"] } else { [] }
-    ^shellcraft prompt --shell nu --status ($env.LAST_EXIT_CODE? | default 0) --duration ($env.CMD_DURATION_MS? | default 0 | into int) ...$remote
+    ^shellcraft prompt --shell nu --status ($env.LAST_EXIT_CODE? | default 0) --duration ($env.CMD_DURATION_MS? | default 0 | into int) --jobs (job list | length) ...$remote
 }
 {% endif %}
 $env.config.keybindings = ($env.config.keybindings | append [
 {%- if not atuin %}
-    { name: sc_hist, modifier: control, keycode: char_r, mode: [emacs vi_insert vi_normal], event: { send: executehostcommand, cmd: "commandline edit --replace (^shellcraft hist search | ^shellcraft pick --query (commandline) | str trim)" } }
+    { name: sc_hist, modifier: control, keycode: char_r, mode: [emacs vi_insert vi_normal], event: { send: executehostcommand, cmd: "_sc_widget_hist" } }
 {%- endif %}
-    { name: sc_files, modifier: control, keycode: char_t, mode: [emacs vi_insert vi_normal], event: { send: executehostcommand, cmd: "commandline edit --insert (^shellcraft files | ^shellcraft pick | str trim)" } }
-    { name: sc_cd, modifier: alt, keycode: char_c, mode: [emacs vi_insert vi_normal], event: { send: executehostcommand, cmd: "cd (^shellcraft files --dirs | ^shellcraft pick | str trim)" } }
+    { name: sc_files, modifier: control, keycode: char_t, mode: [emacs vi_insert vi_normal], event: { send: executehostcommand, cmd: "_sc_widget_files" } }
+    { name: sc_cd, modifier: alt, keycode: char_c, mode: [emacs vi_insert vi_normal], event: { send: executehostcommand, cmd: "_sc_widget_cd" } }
 ])
 def --env j [...terms: string] {
     if ($terms | is-empty) { cd ~; return }

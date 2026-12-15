@@ -198,15 +198,17 @@ if command -v shellcraft >/dev/null; then
   }
   PROMPT_COMMAND="${PROMPT_COMMAND};_sc_prompt_hook"
   _sc_file_widget() {
-    local sel
+    local sel q
     sel=$(command shellcraft files | command shellcraft pick) || return 0
-    READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT}$sel${READLINE_LINE:$READLINE_POINT}"
-    READLINE_POINT=$((READLINE_POINT + ${#sel}))
+    printf -v q '%q' "$sel"
+    READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT}$q${READLINE_LINE:$READLINE_POINT}"
+    READLINE_POINT=$((READLINE_POINT + ${#q}))
   }
   _sc_cd_widget() {
-    local sel
+    local sel q
     sel=$(command shellcraft files --dirs | command shellcraft pick) || return 0
-    READLINE_LINE="cd -- $sel"
+    printf -v q '%q' "$sel"
+    READLINE_LINE="cd -- $q"
     READLINE_POINT=${#READLINE_LINE}
   }
   bind -x '"\C-t": _sc_file_widget'

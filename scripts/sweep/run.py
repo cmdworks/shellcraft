@@ -32,6 +32,7 @@ def setup(tmp: Path, shell: str):
         (tmp / d if d == "fakebin" else fx / d).mkdir(parents=True, exist_ok=True)
     (fx / "node/.nvmrc").write_text("18\n"); (fx / "node/package.json").write_text("{}")
     (fx / "dock/Dockerfile").write_text("FROM x\n"); (fx / "home/file_sweep.txt").write_text("one\n")
+    (fx / "home/space file.txt").write_text("SPACE_QUOTE_OK\n")
     tool = tmp / "fakebin/mytool"
     tool.write_text("#!/bin/sh\ncase \"$1\" in\n  deploy) printf 'Options:\\n      --force   skip checks\\n      --env <E>  target\\n' ;;\n"
                     "  *) printf 'Commands:\\n  deploy   Ship the build\\n  destroy  Tear it down\\n  status   Show state\\n\\nOptions:\\n  -q, --quiet  Be quiet\\n' ;;\nesac\n")
@@ -99,6 +100,11 @@ def steps(shell, fx):
         ("go to files dir", f"\x15cd {f}/home\r", 1.5, ["home"]),
         ("ctrl-t picker", "echo \x14", 2.0, ["file_sweep"]),
         ("ctrl-t insert", "file_sweep\r", 1.5, ["file_sweep.txt"]),
+        ("ctrl-t quotes spaces", "\x15cat \x14", 2.0, ["space file"]),
+        ("ctrl-t insert quoted", "space file\r", 1.5, ["space"]),
+        ("ctrl-t run quoted file", "\r", 1.5, ["SPACE_QUOTE_OK"]),
+        ("ctrl-r cancel open", "\x15KEEP_LINE\x12", 1.5, ["KEEP_LINE"]),
+        ("ctrl-r cancel keeps line", "\x1b", 1.5, ["KEEP_LINE"]),
     ]
     extra = {
         # the first Tab sets up completion, which is slow on a cold CI runner (hence 8 s below)

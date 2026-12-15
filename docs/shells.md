@@ -14,7 +14,7 @@ and Windows are untested.
 | Command-not-found hint and `fix` | yes | hint only | yes | hint | no |
 | Abbreviations | yes | no | yes | no | no |
 | Flag and subcommand completion from `--help` | yes | yes (bash 4.1+) | yes | no | no |
-| Plugin hooks (`cd`, `post`) | yes | yes | yes | no | no |
+| Plugin hooks (`cd`, `post`) | yes | yes | yes | yes | yes |
 | Tested | yes | yes | yes | yes (0.117) | not in recent changes |
 
 Why some cells are "no": bash and nushell have no way to repaint a finished prompt from a background

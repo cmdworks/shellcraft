@@ -31,6 +31,7 @@ function global:prompt {
         shellcraft hist add --exit $code --duration $ms --cwd $PWD.Path -- $h.CommandLine
     }
     if ($PWD.Path -ne $script:ScLastPwd) {
+        $oldPwd = $script:ScLastPwd
         $script:ScLastPwd = $PWD.Path
         shellcraft jump add -- $PWD.Path
     }
@@ -42,12 +43,15 @@ function global:prompt {
 }
 Set-PSReadLineKeyHandler -Chord 'Ctrl+t' -ScriptBlock {
     $sel = shellcraft files | shellcraft pick
-    if ($sel) { [Microsoft.PowerShell.PSConsoleReadLine]::Insert($sel) }
+    if ($LASTEXITCODE -eq 0 -and $sel) {
+        $ins = if ($sel -match '[^A-Za-z0-9_./\\:@=-]') { "'" + ($sel -replace "'", "''") + "'" } else { $sel }
+        [Microsoft.PowerShell.PSConsoleReadLine]::Insert($ins)
+    }
     try { [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt() } catch { }
 }
 Set-PSReadLineKeyHandler -Chord 'Alt+c' -ScriptBlock {
     $sel = shellcraft files --dirs | shellcraft pick
-    if ($sel) { Set-Location -LiteralPath $sel }
+    if ($LASTEXITCODE -eq 0 -and $sel) { Set-Location -LiteralPath $sel }
     try { [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt() } catch { }
 }
 # command-not-found: PowerShell 7 already prints similar command names

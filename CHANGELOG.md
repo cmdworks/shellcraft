@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Picker and multi-shell widgets: `shellcraft pick` measures terminal display columns (CJK, emoji, wide icons, control characters) and clamps long queries so lines never wrap, and opens `CONOUT$` on Windows; `Ctrl-T` and `Alt-C` shell-quote paths containing spaces across `bash`, `nushell` and `pwsh`; cancelling `Ctrl-R` or `Alt-C` in `nushell` and `pwsh` preserves the command line; `nushell` renders right-hand layout prompts and runs `cd`/`post` plugin hooks (along with `pwsh`).
 - Git prompt segment: detects staged changes (index vs `HEAD`, loose and packed objects, `packed-refs`), unmerged entries and `DIRC` v4 indexes without a `git` subprocess; optional `staged` marker.
 - Shells: `zsh` syntax highlighting and ghost text use the active theme's palette (`256`-colour and `24`-bit `38;2;R;G;B`), and leading-space private commands stay out of in-session suggestions; `bash` draws head/tail prompt parts in-shell, measures command duration via `PS0` (bash 5+) and keeps `--help` completion active alongside `bash-completion`; `fish` learns `--help` completions lazily for commands without a fish completion file; re-applying updates all previously generated `init.<shell>` files.
 - History: `shellcraft hist import` (from `~/.zsh_history`, `~/.bash_history`, `fish_history` or a file), `shellcraft hist prune` (`--keep`, `--older-than`, `--failed`, `--matching`), and automatic skipping of inline API credential tokens.

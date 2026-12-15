@@ -93,16 +93,113 @@ fn action(k: KeyEvent) -> Action {
     }
 }
 
-fn truncate(s: &str, width: usize) -> String {
-    s.chars().take(width).collect()
+/// Terminal display columns occupied by `c` (0 for control/combining marks, 2 for wide CJK/emoji,
+/// 1 otherwise).
+fn char_width(c: char) -> usize {
+    let u = c as u32;
+    if c.is_control()
+        || matches!(
+            u,
+            0x0300..=0x036F
+                | 0x1AB0..=0x1AFF
+                | 0x1DC0..=0x1DFF
+                | 0x200B..=0x200F
+                | 0x20D0..=0x20FF
+                | 0xFE00..=0xFE0F
+                | 0xFE20..=0xFE2F
+                | 0xFEFF
+                | 0xE0100..=0xE01EF
+        )
+    {
+        0
+    } else if matches!(
+        u,
+        0x1100..=0x115F
+            | 0x2329..=0x232A
+            | 0x2E80..=0x303E
+            | 0x3040..=0xA4CF
+            | 0xAC00..=0xD7A3
+            | 0xF900..=0xFAFF
+            | 0xFE10..=0xFE19
+            | 0xFE30..=0xFE6F
+            | 0xFF00..=0xFF60
+            | 0xFFE0..=0xFFE6
+            | 0x1F300..=0x1FAFF
+            | 0x20000..=0x3FFFD
+    ) {
+        2
+    } else {
+        1
+    }
+}
+
+/// Replace control characters (tabs, CR, ANSI escapes) with single spaces and clamp to `max_cols`
+/// display columns so a line never wraps past the terminal edge.
+fn truncate(s: &str, max_cols: usize) -> String {
+    let mut out = String::new();
+    let mut used = 0usize;
+    for raw in s.chars() {
+        let c = if raw.is_control() { ' ' } else { raw };
+        let w = char_width(c);
+        if used + w > max_cols {
+            break;
+        }
+        out.push(c);
+        used += w;
+    }
+    out
+}
+
+/// Keep the rightmost `max_cols` display columns of `s` (prefixed with `…` when clipped), so the
+/// query header always shows the cursor end without wrapping.
+fn tail_cols(s: &str, max_cols: usize) -> String {
+    if max_cols == 0 {
+        return String::new();
+    }
+    let clean: Vec<char> = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let total: usize = clean.iter().map(|&c| char_width(c)).sum();
+    if total <= max_cols {
+        return clean.into_iter().collect();
+    }
+    if max_cols == 1 {
+        return "…".to_string();
+    }
+    let budget = max_cols - 1;
+    let mut kept = Vec::new();
+    let mut used = 0usize;
+    for &c in clean.iter().rev() {
+        let w = char_width(c);
+        if used + w > budget {
+            break;
+        }
+        kept.push(c);
+        used += w;
+    }
+    kept.reverse();
+    let mut out = String::from("…");
+    out.extend(kept);
+    out
+}
+
+fn open_tty() -> Result<std::fs::File> {
+    #[cfg(windows)]
+    let path = "CONOUT$";
+    #[cfg(not(windows))]
+    let path = "/dev/tty";
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .or_else(|_| OpenOptions::new().write(true).open(path))
+        .with_context(|| format!("no terminal ({path}) to draw on"))
 }
 
 /// Draw the list inline and return the chosen item, or `None` if cancelled.
 pub fn interactive(items: &[String], initial: &str, height: u16) -> Result<Option<String>> {
-    let mut tty = OpenOptions::new()
-        .write(true)
-        .open("/dev/tty")
-        .context("no terminal (/dev/tty) to draw on")?;
+    let mut tty = open_tty()?;
     // A pty without a window size reports 0x0.
     let (cols, rows) = terminal::size()
         .ok()
@@ -110,7 +207,7 @@ pub fn interactive(items: &[String], initial: &str, height: u16) -> Result<Optio
         .unwrap_or((80, 24));
     let height = height.clamp(3, rows.saturating_sub(1).max(3));
     let list_rows = usize::from(height) - 1;
-    let width = usize::from(cols).saturating_sub(2).max(10);
+    let width = usize::from(cols).saturating_sub(2).max(4);
 
     let _guard = RawGuard::new()?;
     // Reserve the region below the cursor, then come back to its top.
@@ -129,13 +226,16 @@ pub fn interactive(items: &[String], initial: &str, height: u16) -> Result<Optio
         } else if sel >= top + list_rows {
             top = sel + 1 - list_rows;
         }
-        // frame
+        // frame (clamped strictly under `cols` columns so the header never wraps)
+        let counts = format!("  {}/{}", ranked.len(), items.len());
+        let q_budget = usize::from(cols).saturating_sub(3 + counts.len()).max(1);
+        let q_shown = tail_cols(&query, q_budget);
         queue!(
             tty,
             MoveToColumn(0),
-            Print(format!("> {query}")),
+            Print(format!("> {q_shown}")),
             SetAttribute(Attribute::Dim),
-            Print(format!("  {}/{}", ranked.len(), items.len())),
+            Print(&counts),
             SetAttribute(Attribute::Reset),
             Clear(ClearType::UntilNewLine)
         )?;
@@ -326,5 +426,15 @@ mod tests {
             action(key(KeyCode::Char('x'), KeyModifiers::CONTROL)),
             Action::None
         );
+    }
+
+    #[test]
+    fn truncates_by_display_columns_and_sanitises_tabs() {
+        // Each CJK ideograph takes 2 terminal columns.
+        assert_eq!(truncate("日本語テスト", 5), "日本");
+        assert_eq!(truncate("a\tb\nc", 10), "a b c");
+        assert_eq!(tail_cols("abcdefgh", 5), "…efgh");
+        assert_eq!(tail_cols("日本語テスト", 5), "…スト");
+        assert_eq!(tail_cols("short", 10), "short");
     }
 }

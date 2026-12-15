@@ -123,15 +123,17 @@ if command -v shellcraft >/dev/null; then
     bind -x '"\C-r": _sc_hist_widget'
 {%- endif %}
   _sc_file_widget() {
-    local sel
+    local sel q
     sel=$(command shellcraft files | command shellcraft pick) || return 0
-    READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT}$sel${READLINE_LINE:$READLINE_POINT}"
-    READLINE_POINT=$((READLINE_POINT + {% raw %}${#sel}{% endraw %}))
+    printf -v q '%q' "$sel"
+    READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT}$q${READLINE_LINE:$READLINE_POINT}"
+    READLINE_POINT=$((READLINE_POINT + {% raw %}${#q}{% endraw %}))
   }
   _sc_cd_widget() {
-    local sel
+    local sel q
     sel=$(command shellcraft files --dirs | command shellcraft pick) || return 0
-    READLINE_LINE="cd -- $sel"
+    printf -v q '%q' "$sel"
+    READLINE_LINE="cd -- $q"
     READLINE_POINT={% raw %}${#READLINE_LINE}{% endraw %}
   }
   bind -x '"\C-t": _sc_file_widget'
