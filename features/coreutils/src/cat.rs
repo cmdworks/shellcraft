@@ -63,6 +63,9 @@ fn pretty(out: &mut impl Write, name: &str, text: &str, numbers: bool) -> io::Re
             Err(_) => write!(out, "{line}")?,
         }
     }
+    if !text.is_empty() && !text.ends_with('\n') {
+        writeln!(out)?;
+    }
     Ok(())
 }
 

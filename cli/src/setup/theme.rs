@@ -33,7 +33,8 @@ fn set_theme_text(text: &str, name: &str) -> String {
 
 pub fn run(config_path: &Path, name: Option<String>, shell: Option<&str>) -> Result<()> {
     let text = fs::read_to_string(config_path).unwrap_or_default();
-    let current = Config::from_toml(&text)
+    let local = fs::read_to_string(Config::local_override_path(config_path)).ok();
+    let current = Config::from_toml_with_overlay(&text, local.as_deref())
         .map(|c| c.theme.name)
         .unwrap_or_default();
     let names = available_themes(config_path);

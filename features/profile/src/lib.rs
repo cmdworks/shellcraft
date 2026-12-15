@@ -61,13 +61,32 @@ fn reproducible(e: &LockEntry) -> bool {
 
 pub fn pull(args: PullArgs, host: &Host) -> Result<()> {
     let dir = profile_dir()?;
-    let _ = fs::remove_dir_all(&dir);
+    let staging = dir.with_extension(format!("tmp-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&staging);
     fs::create_dir_all(dir.parent().unwrap_or(Path::new(".")))?;
-    let rev = fetch_profile(&args.source, &dir)?;
-    let config_text = fs::read_to_string(dir.join(CONFIG_FILE))
-        .with_context(|| format!("the profile has no {CONFIG_FILE}"))?;
-    Config::from_toml(&config_text).context("the profile's shellcraft.toml is invalid")?;
-    let lock = Lock::load(&dir.join(LOCK_FILE));
+    let rev = match fetch_profile(&args.source, &staging) {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(e);
+        }
+    };
+    let config_text = match fs::read_to_string(staging.join(CONFIG_FILE))
+        .with_context(|| format!("the profile has no {CONFIG_FILE}"))
+    {
+        Ok(t) => t,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(e);
+        }
+    };
+    if let Err(e) =
+        Config::from_toml(&config_text).context("the profile's shellcraft.toml is invalid")
+    {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e);
+    }
+    let lock = Lock::load(&staging.join(LOCK_FILE));
     let (wanted, skipped): (Vec<_>, Vec<_>) = lock.plugin.iter().partition(|e| reproducible(e));
 
     println!("profile {} @ {}", args.source, &rev[..rev.len().min(12)]);
@@ -92,8 +111,12 @@ pub fn pull(args: PullArgs, host: &Host) -> Result<()> {
         );
     }
     if !args.yes && !confirm("Replace your config and install these plugins?") {
+        let _ = fs::remove_dir_all(&staging);
         bail!("nothing changed");
     }
+
+    let _ = fs::remove_dir_all(&dir);
+    fs::rename(&staging, &dir)?;
 
     if host.config_path.exists() {
         let backup = host
@@ -137,6 +160,7 @@ pub fn pull(args: PullArgs, host: &Host) -> Result<()> {
         }
         pending = still;
     }
+    (host.reapply)(host.config_path)?;
     println!("profile applied");
     Ok(())
 }
