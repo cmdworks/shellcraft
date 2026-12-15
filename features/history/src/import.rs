@@ -21,13 +21,48 @@ const SECRET_PREFIXES: &[&str] = &[
 ];
 
 /// True when `cmd` starts with a space (shell ignorespace convention), is blank, or carries a
-/// recognisable credential token (GitHub/GitLab/Anthropic/OpenAI/Slack/AWS/PEM).
+/// recognisable credential token (GitHub/GitLab/Anthropic/OpenAI/Slack/AWS/PEM, env secrets,
+/// Bearer/Basic headers, or `scheme://user:pass@host` URLs).
 pub fn should_skip(cmd: &str) -> bool {
     if cmd.trim().is_empty() || cmd.starts_with(' ') {
         return true;
     }
     if SECRET_PREFIXES.iter().any(|p| cmd.contains(p)) {
         return true;
+    }
+    let lower = cmd.to_ascii_lowercase();
+    if lower.contains("authorization: bearer ") || lower.contains("authorization: basic ") {
+        return true;
+    }
+    // Inline credential env assignment: `FOO_TOKEN=...`, `DB_PASSWORD=...`, `API_SECRET=...`
+    for tok in cmd.split_whitespace() {
+        if let Some((lhs, rhs)) = tok.split_once('=') {
+            if !rhs.is_empty() && !rhs.starts_with('$') {
+                let k = lhs.to_ascii_uppercase();
+                if k.ends_with("_TOKEN")
+                    || k.ends_with("_SECRET")
+                    || k.ends_with("_PASSWORD")
+                    || k.ends_with("_API_KEY")
+                    || k == "PASSWORD"
+                    || k == "API_KEY"
+                {
+                    return true;
+                }
+            }
+        }
+        // `scheme://user:pass@host` URL with embedded password
+        if let Some(rest) = tok.split_once("://").map(|(_, r)| r) {
+            let auth = rest.split('/').next().unwrap_or("");
+            if let Some((userinfo, host)) = auth.rsplit_once('@') {
+                if !host.is_empty()
+                    && userinfo
+                        .split_once(':')
+                        .is_some_and(|(u, p)| !u.is_empty() && !p.is_empty())
+                {
+                    return true;
+                }
+            }
+        }
     }
     // AWS access key ID: `AKIA` followed by 16 uppercase alphanumeric characters.
     let bytes = cmd.as_bytes();

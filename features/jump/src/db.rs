@@ -171,6 +171,35 @@ pub fn save(path: &Path, db: &JumpDb) -> io::Result<()> {
     }
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
     fs::write(&tmp, db.to_text())?;
+    shellcraft_core::proc::set_private_mode(&tmp);
+    fs::rename(&tmp, path)
+}
+
+/// Load permanent named directory pins (`alias<TAB>path`).
+pub fn load_pins(path: &Path) -> std::collections::BTreeMap<String, String> {
+    let Ok(text) = fs::read_to_string(path) else {
+        return std::collections::BTreeMap::new();
+    };
+    text.lines()
+        .filter_map(|l| {
+            let (k, v) = l.split_once('\t')?;
+            (!k.is_empty() && !v.is_empty()).then(|| (k.to_string(), v.to_string()))
+        })
+        .collect()
+}
+
+/// Save permanent named directory pins atomically (`0600`).
+pub fn save_pins(path: &Path, pins: &std::collections::BTreeMap<String, String>) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let mut out = String::new();
+    for (k, v) in pins {
+        out.push_str(&format!("{k}\t{v}\n"));
+    }
+    fs::write(&tmp, out)?;
+    shellcraft_core::proc::set_private_mode(&tmp);
     fs::rename(&tmp, path)
 }
 

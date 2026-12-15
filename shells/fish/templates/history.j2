@@ -2,6 +2,11 @@
 if command -q shellcraft
   function _sc_hist_post --on-event fish_postexec
     set -l ec $status
+{%- if notify.min_duration_ms > 0 %}
+    if test "$CMD_DURATION" -ge {{ notify.min_duration_ms }}
+      printf '\e]9;shellcraft: %s finished (exit %d, %ds)\a' (string sub -l 40 -- $argv[1]) $ec (math --scale 0 "$CMD_DURATION / 1000")
+    end
+{%- endif %}
     command shellcraft hist add --exit $ec --duration $CMD_DURATION --cwd $PWD -- $argv[1] >/dev/null 2>&1 &
 {%- if "post" in hook_events %}
     command shellcraft hook post --exit $ec --duration $CMD_DURATION --cmd $argv[1] >/dev/null 2>&1 &

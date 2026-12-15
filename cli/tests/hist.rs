@@ -63,9 +63,15 @@ fn add_search_list_stats() {
     assert!(stats.starts_with("commands: 4  failed: 1"), "{stats}");
     assert!(stats.contains("2  git status"), "{stats}");
 
-    // inline credential tokens are skipped automatically
+    // inline credential tokens and env secrets are skipped automatically
     add("0", "/a", &["curl", "ghp_1234567890abcdef"]);
+    add("0", "/a", &["DB_PASSWORD=hunter2", "psql"]);
     assert!(!out(&run(&data, &["hist", "search", "ghp_"])).contains("ghp_"));
+    assert!(!out(&run(&data, &["hist", "search", "hunter2"])).contains("hunter2"));
+    // --with-meta appends exit/duration/cwd metadata
+    let meta = out(&run(&data, &["hist", "search", "git", "--with-meta"]));
+    assert!(meta.contains("\t[exit 0 · 12ms · /b]"), "{meta}");
+    assert!(out(&run(&data, &["hist", "scrub"])).contains("scrubbed 0"));
 
     // import from zsh, bash and fish history files (idempotent on re-run)
     std::fs::write(

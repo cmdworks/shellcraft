@@ -340,4 +340,52 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
         "{}",
         text(&audit.stdout)
     );
+
+    // shellcraft.local.toml overrides shellcraft.toml cleanly without modifying it
+    std::fs::write(
+        e.dir.join("shellcraft.local.toml"),
+        "[env]\nWORK_PROXY = \"http://local\"\n[safety]\nconfirm_dangerous = true\n[notify]\nmin_duration_ms = 15000\n",
+    )
+    .expect("local");
+    assert!(e.run(&["apply", "--shell", "zsh"]).status.success());
+    let init = std::fs::read_to_string(e.dir.join("cache/shellcraft/init.zsh")).expect("init");
+    assert!(
+        init.contains("WORK_PROXY") && init.contains("_sc_safe_accept") && init.contains("15000"),
+        "local override, safety guard and notify emitted:\n{init}"
+    );
+    // verify generated zsh script with safety + notify passes `zsh -n`
+    if Command::new("zsh").arg("--version").output().is_ok() {
+        assert!(Command::new("zsh")
+            .args([
+                "-n",
+                &e.dir
+                    .join("cache/shellcraft/init.zsh")
+                    .display()
+                    .to_string()
+            ])
+            .status()
+            .expect("zsh -n")
+            .success());
+    }
+
+    // jump pins and command snippets
+    assert!(e
+        .run(&["jump", "pin", "homebase", &e.dir.display().to_string()])
+        .status
+        .success());
+    let q = e.run(&["jump", "query", "homebase"]);
+    assert!(
+        q.status.success()
+            && text(&q.stdout)
+                .trim()
+                .ends_with(e.dir.file_name().unwrap().to_str().unwrap())
+    );
+    assert!(e.run(&["jump", "unpin", "homebase"]).status.success());
+
+    assert!(e
+        .run(&["snip", "add", "logs", "docker", "logs", "-f", "app"])
+        .status
+        .success());
+    assert!(text(&e.run(&["snip", "list"]).stdout).contains("docker logs -f app"));
+    assert!(e.run(&["snip", "remove", "logs"]).status.success());
 }

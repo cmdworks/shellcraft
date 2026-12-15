@@ -26,8 +26,10 @@ pub fn run(config_path: &Path, shell: Option<&str>, print: bool, wire_rc: bool) 
             config_path.display()
         )
     })?;
-    let raw_cfg =
-        Config::from_toml(&text).with_context(|| format!("in {}", config_path.display()))?;
+    let local_path = Config::local_override_path(config_path);
+    let local_text = fs::read_to_string(&local_path).ok();
+    let raw_cfg = Config::from_toml_with_overlay(&text, local_text.as_deref())
+        .with_context(|| format!("in {}", config_path.display()))?;
     let mut cfg = raw_cfg.clone();
     let explicit_shell = shell.is_some();
     let shell = pick_shell(shell, &cfg)?;

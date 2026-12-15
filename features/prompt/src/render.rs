@@ -94,10 +94,11 @@ pub fn human_duration(ms: u64) -> String {
     }
 }
 
-/// Escape text so the shell prints it literally inside a prompt string.
+/// Strip raw terminal escapes and escape shell prompt metacharacters so untrusted text prints literally.
 fn literal(shell: Shell, text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
+    let clean = shellcraft_core::proc::strip_escapes(text);
+    let mut out = String::with_capacity(clean.len());
+    for c in clean.chars() {
         match (shell, c) {
             (Shell::Zsh, '%') => out.push_str("%%"),
             (Shell::Bash, '\\' | '$' | '`') => {

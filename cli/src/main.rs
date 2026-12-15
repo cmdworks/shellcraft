@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use setup::{alias, apply, init, theme, uninstall, wizard};
+use setup::{alias, apply, init, snip, theme, uninstall, wizard};
 use shellcraft_core::paths;
 use shellcraft_plugins_cli::{Host, PluginCmd, RegistryCmd};
 
@@ -62,6 +62,11 @@ enum Command {
     Alias {
         #[command(subcommand)]
         cmd: Option<alias::AliasCmd>,
+    },
+    /// Reusable command snippets (add, list, remove, pick)
+    Snip {
+        #[command(subcommand)]
+        cmd: Option<snip::SnipCmd>,
     },
     /// Print the closest command names in PATH (command-not-found and `fix` use this)
     Suggest(shellcraft_not_found::SuggestArgs),
@@ -310,6 +315,7 @@ fn main() -> Result<()> {
         Command::Prompt(a) => shellcraft_prompt::run(&config_path()?, a),
         Command::Theme { name, shell } => theme::run(&config_path()?, name, shell.as_deref()),
         Command::Alias { cmd } => alias::run(&config_path()?, cmd),
+        Command::Snip { cmd } => snip::run(cmd),
         Command::Suggest(a) => shellcraft_not_found::run(a),
         Command::Install(a) => with_host(&builtin_commands(), true, |h| {
             let rest = if a.names.is_empty() {

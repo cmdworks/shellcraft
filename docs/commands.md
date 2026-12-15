@@ -35,10 +35,11 @@ Install flags for tools: `--dry-run`, `--native` (download a checksummed release
 
 | Command | What it does |
 | :--- | :--- |
-| `j <words>`, `ji <words>` (shell functions) | jump to a frecent directory; `ji` picks from a list. Backed by `jump add\|query\|list\|remove\|prune` |
-| `hist add\|search\|list\|stats\|suggest\|recent\|import\|prune` | command history (Ctrl-R); `import` loads existing zsh/bash/fish history; `prune` trims old, failed or matching commands |
+| `j <words>`, `ji <words>` (shell functions) | jump to a frecent or pinned directory; `ji` picks from a list. Backed by `jump add\|query\|list\|remove\|prune\|pin\|unpin\|pins` |
+| `hist add\|search\|list\|stats\|suggest\|recent\|import\|prune\|scrub` | command history (Ctrl-R); `import` loads zsh/bash/fish history; `prune` trims old/failed/matching entries; `scrub` removes inline secrets |
 | `theme [name]` | list themes or switch one (recolours prompt, fzf, bat, `LS_COLORS` and shell highlighting) |
 | `alias [list\|add\|remove]` | list, add or remove aliases in `shellcraft.toml` and re-apply |
+| `snip [list\|add\|remove\|pick]` | save, list, remove or fuzzy-pick reusable command snippets |
 | `cheat [topic]` | cheat sheets (`shellcraft` is built in, the rest come from the `cheats` plugin) |
 | `pick [--query Q] [--filter Q] [--preview CMD]` | streaming fuzzy picker for lines on stdin with optional preview pane |
 | `files [path] [--dirs]` | list files or directories, honouring `.gitignore` |

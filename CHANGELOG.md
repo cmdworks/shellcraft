@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Security and shell safety: strip ANSI/OSC terminal escapes from untrusted plugin segments, prompt strings and `--help` descriptions; owner-only (`0600`) permissions on `history.db`, `history.stamp`, `jump.tsv`, `pins.tsv` and `snippets.tsv` (checked and repaired by `doctor --fix`); expanded secret filtering (`*_TOKEN=`, `*_PASSWORD=`, `Authorization: Bearer/Basic`, `user:pass@host`) plus `shellcraft hist scrub`; optional in-shell `[safety] confirm_dangerous = true` guard (`zsh`).
+- Daily productivity & multi-machine: optional `[notify] min_duration_ms` OSC 9 completion alerts (`zsh`, `bash`, `fish`); permanent `shellcraft jump pin|unpin|pins`; `shellcraft snip add|list|remove|pick`; `shellcraft hist search --with-meta`; machine-local `shellcraft.local.toml` deep-merged on top of `shellcraft.toml`.
+
 - UX and productivity: streaming stdin, `PageUp`/`PageDown` and `--preview <cmd>` pane in `shellcraft pick`; smarter `zsh` highlighting (underlines existing paths and skips option-with-value arguments after `sudo`/`env`/`xargs`); theme-derived `LS_COLORS`; optional zero-subprocess Git stash count (`[plugin.git.options] stash = "≡"`); `shellcraft alias list|add|remove`, `shellcraft doctor --fix`, `shellcraft plugin audit` + static hygiene warnings in `plugin check`, history import prompt in `shellcraft setup`, enhanced TUI theme preview, and cross-platform Windows compilation gates (`#[cfg(unix)]` + `%APPDATA%`/`%LOCALAPPDATA%`).
 
 - Picker and multi-shell widgets: `shellcraft pick` measures terminal display columns (CJK, emoji, wide icons, control characters) and clamps long queries so lines never wrap, and opens `CONOUT$` on Windows; `Ctrl-T` and `Alt-C` shell-quote paths containing spaces across `bash`, `nushell` and `pwsh`; cancelling `Ctrl-R` or `Alt-C` in `nushell` and `pwsh` preserves the command line; `nushell` renders right-hand layout prompts and runs `cd`/`post` plugin hooks (along with `pwsh`).

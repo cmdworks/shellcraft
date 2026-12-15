@@ -24,3 +24,20 @@ if command -v shellcraft >/dev/null; then
   bindkey '\ec' _sc_cd_widget
   bindkey 'ç' _sc_cd_widget  # Option+C in macOS Terminal
 fi
+{%- if safety.confirm_dangerous %}
+{% raw %}# --- safety guard: ask before running high-blast-radius commands ---
+_sc_safe_accept() {
+  local b="$BUFFER"
+  if [[ $b == *'rm -rf /'* || $b == *'rm -fr /'* || $b == *'rm -rf ~'* || $b == *'rm -rf \*'* \
+     || $b == *'chmod -R 777 /'* || $b == *'dd '*'of=/dev/'* \
+     || ( $b == *'git push'* && ( $b == *' --force'* || $b == *' -f '* ) && ( $b == *' main'* || $b == *' master'* ) ) \
+     || ( ( $b == *'curl '* || $b == *'wget '* ) && ( $b == *'| sh'* || $b == *'| bash'* || $b == *'| zsh'* ) ) ]]; then
+    local ans=""
+    zle -M "shellcraft safety: dangerous command — press y to run, any other key to cancel"
+    read -k 1 ans
+    [[ $ans == [yY] ]] || { zle -M "cancelled"; return 0; }
+  fi
+  zle .accept-line
+}
+zle -N accept-line _sc_safe_accept
+{% endraw %}{%- endif %}

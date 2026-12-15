@@ -30,9 +30,10 @@ fn cache_file(dir: &Path, name: &str) -> PathBuf {
     dir.join("segments").join(format!("{name}.tsv"))
 }
 
-/// Parse `[tone] text` (or plain text) into a segment.
+/// Parse `[tone] text` (or plain text) into a segment, stripping raw terminal escapes.
 pub fn parse_line(line: &str) -> Option<Segment> {
-    let line = line.trim();
+    let clean = shellcraft_core::proc::strip_escapes(line);
+    let line = clean.trim();
     if line.is_empty() {
         return None;
     }

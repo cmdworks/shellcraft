@@ -15,12 +15,8 @@ fn is_name(s: &str) -> bool {
 }
 
 fn short(desc: &str) -> String {
-    let d: String = desc
-        .trim()
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(70)
-        .collect();
+    let clean = shellcraft_core::proc::strip_escapes(desc);
+    let d: String = clean.trim().chars().take(70).collect();
     d.trim_end().to_string()
 }
 

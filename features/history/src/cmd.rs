@@ -24,6 +24,9 @@ pub struct Filter {
     /// Keep repeated commands instead of showing each once
     #[arg(long)]
     pub all: bool,
+    /// Append exit status, duration and directory metadata after a tab
+    #[arg(long)]
+    pub with_meta: bool,
 }
 
 #[derive(Subcommand)]
@@ -89,6 +92,8 @@ pub enum HistCmd {
         #[arg(long)]
         matching: Option<String>,
     },
+    /// Remove existing commands that look like inline secrets or tokens
+    Scrub,
 }
 
 fn file() -> Result<PathBuf> {
@@ -154,7 +159,12 @@ pub fn run(cmd: HistCmd) -> Result<()> {
         HistCmd::Search(f) => {
             let db = Db::open(&path)?;
             for r in run_query(&f, &db)? {
-                println!("{}", r.command.replace('\n', " "));
+                let cmd = r.command.replace('\n', " ");
+                if f.with_meta {
+                    println!("{cmd}\t[exit {} · {}ms · {}]", r.exit, r.duration_ms, r.cwd);
+                } else {
+                    println!("{cmd}");
+                }
             }
             Ok(())
         }
@@ -251,6 +261,14 @@ pub fn run(cmd: HistCmd) -> Result<()> {
             println!("removed {removed} commands");
             Ok(())
         }
+        HistCmd::Scrub => {
+            let removed = Db::open(&path)?.scrub(crate::import::should_skip)?;
+            if removed > 0 {
+                touch_stamp(&path, None);
+            }
+            println!("scrubbed {removed} sensitive commands");
+            Ok(())
+        }
     }
 }
 
@@ -262,5 +280,7 @@ fn touch_stamp(db_path: &std::path::Path, session: Option<&str>) {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos())
     );
-    let _ = std::fs::write(db_path.with_file_name("history.stamp"), stamp);
+    let stamp_path = db_path.with_file_name("history.stamp");
+    let _ = std::fs::write(&stamp_path, stamp);
+    shellcraft_core::proc::set_private_mode(&stamp_path);
 }

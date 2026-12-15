@@ -59,10 +59,15 @@ pub fn run(config_path: &Path, args: DoctorArgs) -> Result<()> {
         println!("  fix   wrote default config to {}", config_path.display());
     }
 
+    let local_path = Config::local_override_path(config_path);
+    let local_text = fs::read_to_string(&local_path).ok();
     let cfg = match fs::read_to_string(config_path) {
-        Ok(text) => match Config::from_toml(&text) {
+        Ok(text) => match Config::from_toml_with_overlay(&text, local_text.as_deref()) {
             Ok(cfg) => {
                 r.ok(&format!("config {} is valid", config_path.display()));
+                if local_text.is_some() {
+                    r.ok(&format!("local override {} merged", local_path.display()));
+                }
                 cfg
             }
             Err(e) => {
@@ -175,6 +180,53 @@ pub fn run(config_path: &Path, args: DoctorArgs) -> Result<()> {
             )),
         },
         Err(e) => r.fail(&format!("{e}")),
+    }
+
+    // Security & integrity checks: owner-only history.db permissions and plugin lock hashes.
+    if let Some(data_dir) = paths::data_dir(env) {
+        let hist_db = data_dir.join("history.db");
+        #[cfg(unix)]
+        if let Ok(md) = fs::metadata(&hist_db) {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = md.permissions().mode() & 0o777;
+            if mode & 0o077 != 0 {
+                if fix {
+                    shellcraft_core::proc::set_private_mode(&hist_db);
+                    println!(
+                        "  fix   tightened {} permissions to 0600",
+                        hist_db.display()
+                    );
+                } else {
+                    r.warn(&format!(
+                        "{} is readable by group/others ({mode:o}; run `doctor --fix`)",
+                        hist_db.display()
+                    ));
+                }
+            }
+        }
+        let lock_file = config_path.with_file_name("shellcraft.lock");
+        if lock_file.is_file() {
+            let lock = shellcraft_plugin::store::Lock::load(&lock_file);
+            let (found, problems) = shellcraft_plugin::store::installed(&data_dir, &lock);
+            let untrusted: Vec<&str> = found
+                .iter()
+                .filter(|p| p.trust.is_err())
+                .map(|p| p.manifest.name.as_str())
+                .collect();
+            if untrusted.is_empty() && problems.is_empty() {
+                r.ok(&format!(
+                    "plugins lock verified ({} installed)",
+                    found.len()
+                ));
+            } else {
+                for n in untrusted {
+                    r.fail(&format!("plugin `{n}` failed hash verification"));
+                }
+                for p in problems {
+                    r.warn(&format!("plugin: {p}"));
+                }
+            }
+        }
     }
     finish(r)
 }

@@ -221,6 +221,22 @@ impl Default for CompletionSection {
     }
 }
 
+/// `[safety]` section: optional pre-exec guard for destructive commands.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct SafetySection {
+    /// Ask for confirmation before running high-blast-radius commands (`rm -rf /`, `curl | sh`, ...).
+    pub confirm_dangerous: bool,
+}
+
+/// `[notify]` section: terminal notifications when a long-running command finishes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct NotifySection {
+    /// Emit an OSC 9 terminal notification for commands running at least this long (ms; 0 = off).
+    pub min_duration_ms: u64,
+}
+
 /// Whole `shellcraft.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -233,6 +249,8 @@ pub struct Config {
     pub theme: ThemeSection,
     pub suggest: SuggestSection,
     pub completion: CompletionSection,
+    pub safety: SafetySection,
+    pub notify: NotifySection,
     pub registry: RegistrySection,
     /// Per-plugin settings, `[plugin.<name>]`.
     pub plugin: BTreeMap<String, PluginSettings>,
@@ -289,6 +307,27 @@ impl Config {
         let cfg: Self = toml::from_str(text).map_err(|e| ConfigError::Parse(e.to_string()))?;
         cfg.validate()?;
         Ok(cfg)
+    }
+
+    /// Parse `base` TOML, optionally deep-merging an `overlay` (e.g. `shellcraft.local.toml`) on top.
+    pub fn from_toml_with_overlay(base: &str, overlay: Option<&str>) -> Result<Self, ConfigError> {
+        let Some(over) = overlay else {
+            return Self::from_toml(base);
+        };
+        let mut a: toml::Value =
+            toml::from_str(base).map_err(|e| ConfigError::Parse(e.to_string()))?;
+        let b: toml::Value = toml::from_str(over).map_err(|e| ConfigError::Parse(e.to_string()))?;
+        merge_toml(&mut a, b);
+        let cfg: Self = a
+            .try_into()
+            .map_err(|e: toml::de::Error| ConfigError::Parse(e.to_string()))?;
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
+    /// Path of the optional machine-local override file next to `config_path` (`shellcraft.local.toml`).
+    pub fn local_override_path(config_path: &std::path::Path) -> std::path::PathBuf {
+        config_path.with_file_name("shellcraft.local.toml")
     }
 
     /// Check values the schema cannot express.
@@ -436,6 +475,22 @@ fn is_env_name(s: &str) -> bool {
             chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
         }
         _ => false,
+    }
+}
+
+fn merge_toml(base: &mut toml::Value, overlay: toml::Value) {
+    match (base, overlay) {
+        (toml::Value::Table(a), toml::Value::Table(b)) => {
+            for (k, v) in b {
+                match a.get_mut(&k) {
+                    Some(existing) => merge_toml(existing, v),
+                    None => {
+                        a.insert(k, v);
+                    }
+                }
+            }
+        }
+        (slot, v) => *slot = v,
     }
 }
 

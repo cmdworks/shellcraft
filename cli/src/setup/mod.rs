@@ -3,6 +3,7 @@
 pub mod alias;
 pub mod apply;
 pub mod init;
+pub mod snip;
 pub mod theme;
 #[cfg(feature = "tui")]
 pub mod tui;

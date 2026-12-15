@@ -78,6 +78,7 @@ impl Db {
             fs::create_dir_all(dir)?;
         }
         let conn = Connection::open(path)?;
+        shellcraft_core::proc::set_private_mode(path);
         conn.busy_timeout(Duration::from_secs(2))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
@@ -283,6 +284,29 @@ impl Db {
             let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
         }
         Ok(removed)
+    }
+
+    /// Delete every row whose command matches `is_sensitive`; returns how many were removed.
+    pub fn scrub(&self, is_sensitive: impl Fn(&str) -> bool) -> Result<usize> {
+        let mut stmt = self.conn.prepare("SELECT id, cmd FROM history")?;
+        let ids: Vec<i64> = stmt
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+            .filter_map(std::result::Result::ok)
+            .filter(|(_, cmd)| is_sensitive(cmd))
+            .map(|(id, _)| id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        self.conn.execute_batch("BEGIN")?;
+        let mut del = self.conn.prepare("DELETE FROM history WHERE id = ?1")?;
+        for id in &ids {
+            del.execute(params![id])?;
+        }
+        drop(del);
+        self.conn
+            .execute_batch("COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")?;
+        Ok(ids.len())
     }
 }
 
