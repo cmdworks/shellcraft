@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use setup::{alias, apply, env_loader, init, snip, tasks, theme, uninstall, wizard};
+use setup::{alias, apply, channels, env_loader, init, snip, tasks, theme, uninstall, wizard};
 use shellcraft_core::paths;
 use shellcraft_plugins_cli::{Host, PluginCmd, RegistryCmd};
 
@@ -96,6 +96,14 @@ enum Command {
     },
     /// Discover and fuzzy-pick project tasks (package.json, Makefile, justfile, Cargo.toml)
     Tasks(tasks::TasksArgs),
+    /// Fuzzy-pick an SSH host from ~/.ssh/config and connect
+    Ssh(channels::SshArgs),
+    /// Fuzzy-pick Git branches, commits, or stashes (`Alt-G`)
+    GitPick(channels::GitPickArgs),
+    /// Fuzzy-pick a running process and send a signal
+    Kill(channels::KillArgs),
+    /// Copy stdin, a file, or `$PWD` to the system clipboard (with OSC 52 over SSH)
+    Copy(channels::CopyArgs),
     /// Print the closest command names in PATH (command-not-found and `fix` use this)
     Suggest(shellcraft_not_found::SuggestArgs),
     /// Install plugins by name (`shellcraft install docker`), or tools with your package manager
@@ -340,9 +348,33 @@ fn run_fix(cmd: Option<String>, exit: i32) -> Result<()> {
     let branch = std::env::current_dir()
         .ok()
         .and_then(|cwd| shellcraft_bundled_git::git_branch(&cwd));
-    let Some(fixed) =
-        shellcraft_not_found::suggest_fix(&target_cmd, target_exit, &path, branch.as_deref())
-    else {
+    let cfg = config_path()
+        .ok()
+        .and_then(|cp| {
+            paths::cache_dir(|k| std::env::var(k).ok())
+                .and_then(|c| shellcraft_core::cache::load(&c.join("config.bin"), &cp))
+                .or_else(|| {
+                    let base = std::fs::read_to_string(&cp).ok()?;
+                    let local =
+                        std::fs::read_to_string(shellcraft_core::Config::local_override_path(&cp))
+                            .ok();
+                    shellcraft_core::Config::from_toml_with_overlay(&base, local.as_deref()).ok()
+                })
+        })
+        .unwrap_or_default();
+    let rules: Vec<(&str, &str, Option<i32>)> = cfg
+        .fix
+        .rules
+        .iter()
+        .map(|r| (r.when.as_str(), r.replace.as_str(), r.exit))
+        .collect();
+    let Some(fixed) = shellcraft_not_found::suggest_fix_with_rules(
+        &target_cmd,
+        target_exit,
+        &path,
+        branch.as_deref(),
+        &rules,
+    ) else {
         anyhow::bail!("no fix suggested for: {target_cmd}");
     };
     println!("{fixed}");
@@ -388,6 +420,10 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::Tasks(a) => tasks::run(a),
+        Command::Ssh(a) => channels::run_ssh(a),
+        Command::GitPick(a) => channels::run_git_pick(a),
+        Command::Kill(a) => channels::run_kill(a),
+        Command::Copy(a) => channels::run_copy(a),
         Command::Suggest(a) => shellcraft_not_found::run(a),
         Command::Install(a) => with_host(&builtin_commands(), true, |h| {
             let rest = if a.names.is_empty() {

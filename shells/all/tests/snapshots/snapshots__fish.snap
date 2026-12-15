@@ -178,11 +178,29 @@ if command -q shellcraft
     and commandline -i -- $sel
     commandline -f repaint
   end
+  function _sc_git_widget
+    set -l sel (command shellcraft git-pick --print)
+    and commandline -i -- $sel
+    commandline -f repaint
+  end
+  function _sc_sudo_widget
+    set -l b (commandline)
+    if test -z "$b"
+      set b $history[1]
+    end
+    if string match -q 'sudo *' -- "$b"
+      commandline -r -- (string replace -r '^sudo ' '' -- "$b")
+    else
+      commandline -r -- "sudo $b"
+    end
+  end
   bind \ct _sc_file_widget
   bind \ec _sc_cd_widget
   bind ç _sc_cd_widget  # Option+C in macOS Terminal
   bind \es _sc_snip_widget
   bind \et _sc_task_widget
+  bind \eg _sc_git_widget
+  bind \e\e _sc_sudo_widget
 end
 
 # --- user keys ---
@@ -257,6 +275,15 @@ end
 # --- functions ---
 function mkcd
     mkdir -p -- $argv[1]; and cd -- $argv[1]
+end
+function take
+    mkcd $argv[1]
+end
+function copypath
+    command shellcraft copy --pwd
+end
+function copyfile
+    command shellcraft copy -- $argv[1]
 end
 function extract
     if not test -f "$argv[1]"

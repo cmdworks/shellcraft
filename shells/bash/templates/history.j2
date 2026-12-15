@@ -160,11 +160,27 @@ if command -v shellcraft >/dev/null; then
     READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT}$sel${READLINE_LINE:$READLINE_POINT}"
     READLINE_POINT=$((READLINE_POINT + {% raw %}${#sel}{% endraw %}))
   }
+  _sc_git_widget() {
+    local sel
+    sel=$(command shellcraft git-pick --print) || return 0
+    READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT}$sel${READLINE_LINE:$READLINE_POINT}"
+    READLINE_POINT=$((READLINE_POINT + {% raw %}${#sel}{% endraw %}))
+  }
+  _sc_sudo_widget() {
+    if [[ $READLINE_LINE == sudo\ * ]]; then
+      READLINE_LINE=${READLINE_LINE#sudo }
+    else
+      READLINE_LINE="sudo $READLINE_LINE"
+    fi
+    READLINE_POINT={% raw %}${#READLINE_LINE}{% endraw %}
+  }
   bind -x '"\C-t": _sc_file_widget'
   bind -x '"\ec": _sc_cd_widget'
   bind -x '"ç": _sc_cd_widget'  # Option+C in macOS Terminal
   bind -x '"\es": _sc_snip_widget'
   bind -x '"\et": _sc_task_widget'
+  bind -x '"\eg": _sc_git_widget'
+  bind -x '"\e\e": _sc_sudo_widget'
 {%- if safety.confirm_dangerous or safety.warn_secrets %}
   _sc_safe_check() {
     local b="$READLINE_LINE" hit=0 msg=""

@@ -110,9 +110,29 @@ fn split_first_word(s: &str) -> (&str, &str) {
 
 /// Deterministically suggest a fixed command for a failed invocation (zero network, <2 ms).
 pub fn suggest_fix(cmd: &str, exit: i32, path: &str, git_branch: Option<&str>) -> Option<String> {
+    suggest_fix_with_rules(cmd, exit, path, git_branch, &[])
+}
+
+/// Like [`suggest_fix`], checking user-defined `(when, replace, optional_exit)` rules first.
+pub fn suggest_fix_with_rules(
+    cmd: &str,
+    exit: i32,
+    path: &str,
+    git_branch: Option<&str>,
+    rules: &[(&str, &str, Option<i32>)],
+) -> Option<String> {
     let trimmed = cmd.trim();
     if trimmed.is_empty() {
         return None;
+    }
+    for &(when, replace, want_exit) in rules {
+        if !when.is_empty()
+            && !replace.is_empty()
+            && want_exit.map_or(true, |e| e == exit)
+            && trimmed.contains(when)
+        {
+            return Some(trimmed.replacen(when, replace, 1));
+        }
     }
     let (first, rest) = split_first_word(trimmed);
 

@@ -499,11 +499,10 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
     assert!(text(&e.run(&["hist", "stats", "--slow"]).stdout).contains("4200ms"));
     assert!(text(&e.run(&["hist", "stats", "--failed"]).stdout).contains("cargo test"));
 
-    // `[env_loader] auto = true` + `[safety] confirm_dangerous = true` + `warn_secrets = true`
-    // + `[prompt] transient = true` + `shell_integration = true` syntax checks across shells
+    // `[shell] alias_hints = true` + `[[fix.rules]]` + `[env_loader] auto = true` + `[safety]` + `[prompt]`
     std::fs::write(
         e.cfg(),
-        "[prompt]\ntransient = true\nshell_integration = true\nsegments = [\"git\", \"terraform\", \"aws\", \"container\"]\n[env_loader]\nauto = true\n[safety]\nconfirm_dangerous = true\nwarn_secrets = true\npatterns = [\"kubectl delete\"]\nsandbox_segments = true\n",
+        "[shell]\nalias_hints = true\n[aliases]\ngs = \"git status\"\n[[fix.rules]]\nwhen = \"docker compose up\"\nreplace = \"docker compose up -d\"\n[prompt]\ntransient = true\nshell_integration = true\nsegments = [\"git\", \"terraform\", \"aws\", \"container\"]\n[env_loader]\nauto = true\n[safety]\nconfirm_dangerous = true\nwarn_secrets = true\npatterns = [\"kubectl delete\"]\nsandbox_segments = true\n",
     )
     .expect("write full feature config");
     for (sh, ext) in [
@@ -606,4 +605,35 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
             "sandbox must deny reading ~/.ssh"
         );
     }
+
+    // `[[fix.rules]]` custom rule
+    let custom_fix = e.run(&["fix", "--cmd", "docker compose up", "--exit", "1"]);
+    assert!(custom_fix.status.success());
+    assert_eq!(text(&custom_fix.stdout).trim(), "docker compose up -d");
+
+    // `shellcraft ssh --list`
+    std::fs::create_dir_all(e.dir.join(".ssh")).expect("mkdir .ssh");
+    std::fs::write(
+        e.dir.join(".ssh/config"),
+        "Host prod\n  HostName 10.0.0.1\n  User ops\n",
+    )
+    .expect("write ssh config");
+    let ssh_list = e.run(&["ssh", "--list"]);
+    assert!(ssh_list.status.success());
+    assert!(text(&ssh_list.stdout).contains("ops@10.0.0.1"));
+
+    // `shellcraft copy --pwd` over SSH (OSC 52)
+    let copy_osc = Command::new(env!("CARGO_BIN_EXE_shellcraft"))
+        .args(["copy", "--pwd"])
+        .env("SSH_CONNECTION", "1.2.3.4 1234 5.6.7.8 22")
+        .output()
+        .expect("copy osc52");
+    assert!(copy_osc.status.success());
+    assert!(text(&copy_osc.stdout).starts_with("\x1b]52;c;"));
+
+    // `shellcraft hist sync`
+    let sync_file = e.dir.join("sync.tsv");
+    let sync_out = e.run(&["hist", "sync", &sync_file.display().to_string()]);
+    assert!(sync_out.status.success());
+    assert!(sync_file.is_file());
 }

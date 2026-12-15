@@ -104,6 +104,11 @@ pub enum HistCmd {
     },
     /// Remove existing commands that look like inline secrets or tokens
     Scrub,
+    /// Merge anonymized history with the profile repo (`history-sync.tsv`) for cross-machine sync
+    Sync {
+        /// Optional path to the sync file (defaults to `<data_dir>/profile/history-sync.tsv`)
+        file: Option<PathBuf>,
+    },
 }
 
 fn file() -> Result<PathBuf> {
@@ -288,6 +293,71 @@ pub fn run(cmd: HistCmd) -> Result<()> {
                 touch_stamp(&path, None);
             }
             println!("scrubbed {removed} sensitive commands");
+            Ok(())
+        }
+        HistCmd::Sync { file: sync_file } => {
+            let target = match sync_file {
+                Some(p) => p,
+                None => {
+                    let dir = paths::data_dir(|k| std::env::var(k).ok())
+                        .context("cannot locate data dir: set HOME")?;
+                    dir.join("profile").join("history-sync.tsv")
+                }
+            };
+            let db = Db::open(&path)?;
+            let mut imported = 0usize;
+            if let Ok(text) = std::fs::read_to_string(&target) {
+                let incoming: Vec<Record> = text
+                    .lines()
+                    .filter_map(|l| {
+                        let mut f = l.splitn(4, '\t');
+                        let when: u64 = f.next()?.parse().ok()?;
+                        let exit: i32 = f.next()?.parse().ok()?;
+                        let duration_ms: u64 = f.next()?.parse().ok()?;
+                        let command = f.next()?.to_string();
+                        (!crate::import::should_skip(&command)).then_some(Record {
+                            when,
+                            exit,
+                            duration_ms,
+                            cwd: String::new(),
+                            command,
+                        })
+                    })
+                    .collect();
+                imported = db.import_batch(&incoming)?;
+            }
+            let local = db.search(&Query {
+                unique: false,
+                limit: 10_000,
+                ..Default::default()
+            })?;
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            let mut out = String::new();
+            let mut exported = 0usize;
+            for r in local.into_iter().rev() {
+                if crate::import::should_skip(&r.command) || r.command.contains(['\n', '\r', '\t'])
+                {
+                    continue;
+                }
+                out.push_str(&format!(
+                    "{}\t{}\t{}\t{}\n",
+                    r.when, r.exit, r.duration_ms, r.command
+                ));
+                exported += 1;
+            }
+            let tmp = target.with_extension(format!("tmp{}", std::process::id()));
+            std::fs::write(&tmp, out)?;
+            shellcraft_core::proc::set_private_mode(&tmp);
+            std::fs::rename(&tmp, &target)?;
+            if imported > 0 {
+                touch_stamp(&path, None);
+            }
+            println!(
+                "synced {}: imported {imported}, exported {exported} commands",
+                target.display()
+            );
             Ok(())
         }
     }

@@ -2,6 +2,15 @@
 function mkcd
     mkdir -p -- $argv[1]; and cd -- $argv[1]
 end
+function take
+    mkcd $argv[1]
+end
+function copypath
+    command shellcraft copy --pwd
+end
+function copyfile
+    command shellcraft copy -- $argv[1]
+end
 function extract
     if not test -f "$argv[1]"
         echo "extract: '$argv[1]' is not a file" >&2

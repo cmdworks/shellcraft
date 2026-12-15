@@ -59,6 +59,8 @@ pub struct ShellSection {
     pub default: Option<Shell>,
     /// Lines of history kept in memory and on disk.
     pub history_size: u32,
+    /// Print a dim reminder when you type a command that already has an alias (`you-should-use`).
+    pub alias_hints: bool,
 }
 
 impl Default for ShellSection {
@@ -66,6 +68,7 @@ impl Default for ShellSection {
         Self {
             default: None,
             history_size: 50_000,
+            alias_hints: false,
         }
     }
 }
@@ -271,6 +274,25 @@ pub struct NotifySection {
     pub min_duration_ms: u64,
 }
 
+/// One user-defined recovery rule for `shellcraft fix` (`[[fix.rules]]`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct FixRule {
+    /// Command substring (or prefix) to match.
+    pub when: String,
+    /// Replacement command to suggest.
+    pub replace: String,
+    /// Optional exit status required to trigger this rule.
+    pub exit: Option<i32>,
+}
+
+/// `[fix]` section: user-defined deterministic recovery rules.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct FixSection {
+    pub rules: Vec<FixRule>,
+}
+
 /// Whole `shellcraft.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -286,6 +308,7 @@ pub struct Config {
     pub safety: SafetySection,
     pub env_loader: EnvLoaderSection,
     pub notify: NotifySection,
+    pub fix: FixSection,
     pub registry: RegistrySection,
     /// Per-plugin settings, `[plugin.<name>]`.
     pub plugin: BTreeMap<String, PluginSettings>,

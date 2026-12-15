@@ -1,5 +1,8 @@
 # --- functions ---
 mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
+take() { mkcd "$1"; }
+copypath() { command shellcraft copy --pwd; }
+copyfile() { command shellcraft copy -- "$1"; }
 extract() {
   [[ -f $1 ]] || { echo "extract: '$1' is not a file" >&2; return 1; }
   case $1 in

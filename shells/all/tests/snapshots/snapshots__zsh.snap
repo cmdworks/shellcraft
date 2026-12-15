@@ -433,12 +433,29 @@ if command -v shellcraft >/dev/null; then
     LBUFFER+="$sel"
     zle reset-prompt
   }
-  zle -N _sc_file_widget; zle -N _sc_cd_widget; zle -N _sc_snip_widget; zle -N _sc_task_widget
+  _sc_git_widget() {
+    local sel
+    sel=$(command shellcraft git-pick --print) || { zle reset-prompt; return 0 }
+    LBUFFER+="$sel"
+    zle reset-prompt
+  }
+  _sc_sudo_widget() {
+    [[ -z $BUFFER ]] && zle up-history
+    if [[ $BUFFER == sudo\ * ]]; then
+      BUFFER=${BUFFER#sudo }
+    else
+      BUFFER="sudo $BUFFER"
+    fi
+    zle end-of-line
+  }
+  zle -N _sc_file_widget; zle -N _sc_cd_widget; zle -N _sc_snip_widget; zle -N _sc_task_widget; zle -N _sc_git_widget; zle -N _sc_sudo_widget
   bindkey '^T' _sc_file_widget
   bindkey '\ec' _sc_cd_widget
   bindkey 'ç' _sc_cd_widget  # Option+C in macOS Terminal
   bindkey '\es' _sc_snip_widget
   bindkey '\et' _sc_task_widget
+  bindkey '\eg' _sc_git_widget
+  bindkey '\e\e' _sc_sudo_widget
 fi
 # --- user keys ---
 bindkey '^G' push-line
@@ -516,6 +533,9 @@ fi
 
 # --- functions ---
 mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
+take() { mkcd "$1"; }
+copypath() { command shellcraft copy --pwd; }
+copyfile() { command shellcraft copy -- "$1"; }
 extract() {
   [[ -f $1 ]] || { echo "extract: '$1' is not a file" >&2; return 1; }
   case $1 in

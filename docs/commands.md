@@ -36,11 +36,15 @@ Install flags for tools: `--dry-run`, `--native` (download a checksummed release
 | Command | What it does |
 | :--- | :--- |
 | `j <words>`, `ji <words>` (shell functions) | jump to a frecent or pinned directory; `ji` picks from a list. Backed by `jump add\|query\|list\|remove\|prune\|pin\|unpin\|pins` |
-| `hist add\|search\|list\|stats\|suggest\|recent\|import\|prune\|scrub` | command history (Ctrl-R); `stats [--slow\|--failed\|--here]`; `import` loads zsh/bash/fish history; `prune` trims old/failed/matching entries; `scrub` removes inline secrets |
+| `hist add\|search\|list\|stats\|suggest\|recent\|import\|prune\|scrub\|sync` | command history (Ctrl-R); `stats [--slow\|--failed\|--here]`; `import` loads zsh/bash/fish history; `prune` trims old/failed/matching entries; `scrub` removes inline secrets; `sync` merges anonymized history with the profile repo |
 | `theme [name]` | list themes or switch one (recolours prompt, fzf, bat, `LS_COLORS` and shell highlighting) |
-| `alias [list\|add\|remove]` | list, add or remove aliases in `shellcraft.toml` and re-apply |
-| `snip [list\|add\|remove\|pick]` | save, list, remove or fuzzy-pick reusable command snippets (`Alt-S` in zsh/bash/fish) |
+| `alias [list\|add\|remove]` | list, add or remove aliases in `shellcraft.toml` and re-apply (`[shell] alias_hints = true` reminds you when an alias exists) |
+| `snip [list\|add\|remove\|pick]` | save, list, remove or fuzzy-pick reusable command snippets with `{{var}}` / `{{var:default}}` placeholders (`Alt-S` in zsh/bash/fish) |
 | `tasks [--list\|--run]` | zero-subprocess project task picker (`package.json`, `Makefile`, `justfile`, `Cargo.toml`; `Alt-T` in zsh/bash/fish) |
+| `ssh [--list\|--print]` | fuzzy-pick an SSH host from `~/.ssh/config` (and `Include`s) and connect |
+| `git-pick [branches\|commits\|stashes] [--print]` | fuzzy-pick Git branches, commits, or stashes (`Alt-G` in zsh/bash/fish) |
+| `kill [-s SIG] [--print]` | fuzzy-pick a running process and send a signal |
+| `copy [file] [--pwd]` | copy stdin, a file, or `$PWD` to the system clipboard (with OSC 52 over SSH; shell helpers `copypath`, `copyfile`) |
 | `sandbox [--net] [--rw DIR]... -- <cmd>` | run any command inside an OS-native read-only sandbox (macOS `sandbox-exec` / Linux `bwrap`, hiding `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`) |
 | `env allow\|deny\|status\|list\|export` | direnv-style trust-approved per-directory `.shellenv` loader (SHA-256 verified, upward search, `PATH_ADD`, clean enter/leave restore/unset; optional `[env_loader] auto = true`, `files = [".shellenv"]`) |
 | `fix [--cmd CMD] [--exit N]` | deterministic recovery suggestion for the last failed command (wired into the `fix` shell function in zsh/bash/fish) |

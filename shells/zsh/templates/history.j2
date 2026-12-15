@@ -6,6 +6,13 @@ if command -v shellcraft >/dev/null; then
 {%- if prompt.shell_integration %}
     printf '\e]133;C\a'
 {%- endif %}
+{%- if shell.alias_hints and aliases %}
+    case $1 in
+{%- for k, v in aliases|items %}
+      {{ v|q }}|{{ v|q }}\ *) printf '\e[2mhint: alias %s -> %s\e[0m\n' {{ k|q }} {{ v|q }} >&2 ;;
+{%- endfor %}
+    esac
+{%- endif %}
   }
   _sc_hist_post() {
     local ec=$?

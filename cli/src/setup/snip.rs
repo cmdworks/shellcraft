@@ -103,8 +103,107 @@ pub fn run(cmd: Option<SnipCmd>) -> Result<()> {
                 bail!("cancelled");
             };
             let cmd = chosen.split_once('\t').map_or(chosen.as_str(), |(_, v)| v);
-            println!("{cmd}");
+            let expanded = expand_placeholders(cmd, prompt_tty)?;
+            println!("{expanded}");
             Ok(())
         }
+    }
+}
+
+/// Prompt interactively on `/dev/tty` (falling back to stdin) for a placeholder value.
+fn prompt_tty(name: &str, default: Option<&str>) -> Result<String> {
+    use std::io::{BufRead, Write};
+    let label = match default {
+        Some(d) => format!("{name} [{d}]: "),
+        None => format!("{name}: "),
+    };
+    let mut err = std::io::stderr().lock();
+    write!(err, "{label}")?;
+    err.flush()?;
+    drop(err);
+    let mut line = String::new();
+    #[cfg(unix)]
+    if let Ok(tty) = std::fs::File::open("/dev/tty") {
+        let mut br = std::io::BufReader::new(tty);
+        br.read_line(&mut line)?;
+    } else {
+        std::io::stdin().read_line(&mut line)?;
+    }
+    #[cfg(not(unix))]
+    std::io::stdin().read_line(&mut line)?;
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        Ok(default.unwrap_or("").to_string())
+    } else {
+        Ok(trimmed.to_string())
+    }
+}
+
+/// Expand `{{var}}` and `{{var:default}}` placeholders in `template`, prompting once per unique
+/// variable name.
+pub fn expand_placeholders(
+    template: &str,
+    mut ask: impl FnMut(&str, Option<&str>) -> Result<String>,
+) -> Result<String> {
+    let mut values: BTreeMap<String, String> = BTreeMap::new();
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else {
+            out.push_str("{{");
+            rest = after;
+            continue;
+        };
+        let spec = after[..end].trim();
+        let (name, default) = match spec.split_once(':') {
+            Some((n, d)) => (n.trim(), Some(d.trim())),
+            None => (spec, None),
+        };
+        if name.is_empty() {
+            out.push_str(&rest[start..start + 2 + end + 2]);
+        } else {
+            let val = if let Some(existing) = values.get(name) {
+                existing.clone()
+            } else {
+                let v = ask(name, default)?;
+                values.insert(name.to_string(), v.clone());
+                v
+            };
+            out.push_str(&val);
+        }
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expands_navi_style_placeholders_with_defaults() {
+        let mut asked = Vec::new();
+        let out = expand_placeholders(
+            "docker logs -f {{container}} --tail {{lines:100}} && echo {{container}}",
+            |name, default| {
+                asked.push((name.to_string(), default.map(str::to_string)));
+                Ok(match name {
+                    "container" => "api".to_string(),
+                    _ => default.unwrap_or("").to_string(),
+                })
+            },
+        )
+        .unwrap();
+        assert_eq!(out, "docker logs -f api --tail 100 && echo api");
+        assert_eq!(
+            asked,
+            vec![
+                ("container".into(), None),
+                ("lines".into(), Some("100".into())),
+            ]
+        );
     }
 }
