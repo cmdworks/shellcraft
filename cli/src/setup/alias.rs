@@ -28,14 +28,30 @@ fn valid_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
+fn format_key(name: &str) -> String {
+    if name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    {
+        name.to_string()
+    } else {
+        format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
+    }
+}
+
 fn format_value(val: &str) -> String {
-    let escaped = val.replace('\\', "\\\\").replace('"', "\\\"");
+    let escaped = val
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+        .replace('\t', "\\t");
     format!("\"{escaped}\"")
 }
 
 /// Set `name = "value"` inside `[aliases]` of `text`, preserving all other sections and comments.
 fn set_alias_text(text: &str, name: &str, value: &str) -> String {
-    let entry = format!("{name} = {}", format_value(value));
+    let entry = format!("{} = {}", format_key(name), format_value(value));
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     if let Some(h) = lines.iter().position(|l| l.trim() == "[aliases]") {
         let end = lines[h + 1..]
@@ -85,7 +101,8 @@ pub fn run(config_path: &Path, cmd: Option<AliasCmd>) -> Result<()> {
     })?;
     match cmd.unwrap_or(AliasCmd::List) {
         AliasCmd::List => {
-            let cfg = Config::from_toml(&text)?;
+            let local = fs::read_to_string(Config::local_override_path(config_path)).ok();
+            let cfg = Config::from_toml_with_overlay(&text, local.as_deref())?;
             if cfg.aliases.is_empty() {
                 println!("no aliases configured (`shellcraft alias add <name> <command>`)");
                 return Ok(());
@@ -140,5 +157,25 @@ mod tests {
         let removed = remove_alias_text(&updated, "gs").expect("removed");
         assert!(Config::from_toml(&removed).unwrap().aliases.is_empty());
         assert!(remove_alias_text(&removed, "gs").is_none());
+
+        // dotted alias keys and special whitespace stay valid TOML
+        let dotted = set_alias_text(base, "..", "cd ..");
+        assert_eq!(
+            Config::from_toml(&dotted)
+                .unwrap()
+                .aliases
+                .get("..")
+                .map(String::as_str),
+            Some("cd ..")
+        );
+        let multiline = set_alias_text(base, "ml", "echo a\necho b");
+        assert_eq!(
+            Config::from_toml(&multiline)
+                .unwrap()
+                .aliases
+                .get("ml")
+                .map(String::as_str),
+            Some("echo a\necho b")
+        );
     }
 }

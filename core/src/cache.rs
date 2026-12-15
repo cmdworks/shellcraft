@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::Config;
 
 /// Bump when the cached layout changes.
-pub const FORMAT: u32 = 15;
+pub const FORMAT: u32 = 16;
 
 /// Identifies the config file a cache was built from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,26 +30,49 @@ struct Stamp {
     format: u32,
     version: String,
     source: SourceId,
+    local: Option<SourceId>,
 }
 
-fn stamp(source: SourceId) -> Stamp {
+fn stamp(source: SourceId, local: Option<SourceId>) -> Stamp {
     Stamp {
         format: FORMAT,
         version: env!("CARGO_PKG_VERSION").to_string(),
         source,
+        local,
     }
 }
 
 /// Serialize `config` together with the stamp for `source`.
 pub fn encode(config: &Config, source: SourceId) -> Option<Vec<u8>> {
-    postcard::to_stdvec(&(stamp(source), config)).ok()
+    encode_with_local(config, source, None)
+}
+
+/// Serialize `config` together with the stamp for `source` and optional local override.
+pub fn encode_with_local(
+    config: &Config,
+    source: SourceId,
+    local: Option<SourceId>,
+) -> Option<Vec<u8>> {
+    postcard::to_stdvec(&(stamp(source, local), config)).ok()
 }
 
 /// Decode a cache. `None` if it is corrupt, from another version, or built from a different source.
 pub fn decode(bytes: &[u8], source: SourceId) -> Option<Config> {
+    decode_with_local(bytes, source, None)
+}
+
+/// Decode a cache, verifying both `source` and optional local override stamp.
+pub fn decode_with_local(
+    bytes: &[u8],
+    source: SourceId,
+    local: Option<SourceId>,
+) -> Option<Config> {
     let (st, config): (Stamp, Config) = postcard::from_bytes(bytes).ok()?;
-    let want = stamp(source);
-    (st.format == want.format && st.version == want.version && st.source == want.source)
+    let want = stamp(source, local);
+    (st.format == want.format
+        && st.version == want.version
+        && st.source == want.source
+        && st.local == want.local)
         .then_some(config)
 }
 
@@ -66,16 +89,19 @@ pub fn source_id(path: &Path) -> std::io::Result<SourceId> {
     })
 }
 
-/// Hot-path load: one `stat` of the config, one read of the cache. No TOML parsing.
+/// Hot-path load: two `stat`s (config + optional `shellcraft.local.toml`), one read of the cache.
+/// No TOML parsing.
 pub fn load(cache_file: &Path, config_file: &Path) -> Option<Config> {
     let source = source_id(config_file).ok()?;
-    decode(&fs::read(cache_file).ok()?, source)
+    let local = source_id(&Config::local_override_path(config_file)).ok();
+    decode_with_local(&fs::read(cache_file).ok()?, source, local)
 }
 
-/// Write the cache for `config`, built from `config_file`.
+/// Write the cache for `config`, built from `config_file` (and optional `shellcraft.local.toml`).
 pub fn store(cache_file: &Path, config_file: &Path, config: &Config) -> std::io::Result<()> {
     let source = source_id(config_file)?;
-    let bytes = encode(config, source)
+    let local = source_id(&Config::local_override_path(config_file)).ok();
+    let bytes = encode_with_local(config, source, local)
         .ok_or_else(|| std::io::Error::other("cannot serialize config cache"))?;
     fs::write(cache_file, bytes)
 }
@@ -136,6 +162,13 @@ mod tests {
         assert_eq!(load(&cache_file, &cfg_file), Some(cfg));
         fs::write(&cfg_file, "[env]\nA = \"22\"\n").unwrap();
         assert_eq!(load(&cache_file, &cfg_file), None);
+        // creating or modifying `shellcraft.local.toml` also invalidates the cache
+        let cfg2 = Config::from_toml(&fs::read_to_string(&cfg_file).unwrap()).unwrap();
+        store(&cache_file, &cfg_file, &cfg2).unwrap();
+        assert_eq!(load(&cache_file, &cfg_file), Some(cfg2));
+        let local_file = Config::local_override_path(&cfg_file);
+        fs::write(&local_file, "[env]\nB = \"2\"\n").unwrap();
+        assert_eq!(load(&cache_file, &cfg_file), None);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -146,6 +179,7 @@ mod tests {
                 format: FORMAT,
                 version: "0.0.0-old".into(),
                 source: SRC,
+                local: None,
             },
             sample(),
         );
@@ -156,6 +190,7 @@ mod tests {
                 format: FORMAT + 1,
                 version: env!("CARGO_PKG_VERSION").into(),
                 source: SRC,
+                local: None,
             },
             sample(),
         );

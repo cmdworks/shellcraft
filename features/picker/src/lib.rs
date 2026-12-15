@@ -204,9 +204,51 @@ fn open_tty() -> Result<std::fs::File> {
         .with_context(|| format!("no terminal ({path}) to draw on"))
 }
 
-/// POSIX single-quote for substituting `{}` into a `--preview` shell command safely.
+/// Strip ANSI CSI/OSC escape sequences so preview lines cannot corrupt the picker UI.
+fn strip_escapes(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\x1b' {
+            match it.peek().copied() {
+                Some('[') => {
+                    it.next();
+                    for ch in it.by_ref() {
+                        if ('@'..='~').contains(&ch) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    it.next();
+                    while let Some(ch) = it.next() {
+                        if ch == '\x07' || (ch == '\x1b' && it.peek() == Some(&'\\')) {
+                            if ch == '\x1b' {
+                                it.next();
+                            }
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Shell-quote `s` for substituting `{}` into a `--preview` command safely.
 fn quote_preview(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
+    #[cfg(windows)]
+    {
+        format!("\"{}\"", s.replace('"', "\"\"").replace('%', "%%"))
+    }
+    #[cfg(not(windows))]
+    {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
 }
 
 /// Run `cmd_template` with `{}` replaced by `item` (300 ms limit) and return up to `max_lines`.
@@ -236,15 +278,17 @@ fn run_preview(cmd_template: &str, item: &str, max_lines: usize) -> Vec<String> 
     let stdout = child.stdout.take();
     let reader = std::thread::spawn(move || -> Vec<String> {
         use std::io::Read;
-        let Some(so) = stdout else {
+        let Some(mut so) = stdout else {
             return Vec::new();
         };
         let mut buf = Vec::new();
-        let _ = so.take(16 * 1024).read_to_end(&mut buf);
+        let _ = (&mut so).take(16 * 1024).read_to_end(&mut buf);
+        // Drain remaining output so large files do not block the child on a full pipe.
+        let _ = std::io::copy(&mut so, &mut std::io::sink());
         String::from_utf8_lossy(&buf)
             .lines()
             .take(max_lines)
-            .map(str::to_string)
+            .map(strip_escapes)
             .collect()
     });
     let start = Instant::now();

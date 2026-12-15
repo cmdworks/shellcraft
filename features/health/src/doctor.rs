@@ -182,25 +182,30 @@ pub fn run(config_path: &Path, args: DoctorArgs) -> Result<()> {
         Err(e) => r.fail(&format!("{e}")),
     }
 
-    // Security & integrity checks: owner-only history.db permissions and plugin lock hashes.
+    // Security & integrity checks: owner-only permissions on private data files and plugin locks.
     if let Some(data_dir) = paths::data_dir(env) {
-        let hist_db = data_dir.join("history.db");
         #[cfg(unix)]
-        if let Ok(md) = fs::metadata(&hist_db) {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = md.permissions().mode() & 0o777;
-            if mode & 0o077 != 0 {
-                if fix {
-                    shellcraft_core::proc::set_private_mode(&hist_db);
-                    println!(
-                        "  fix   tightened {} permissions to 0600",
-                        hist_db.display()
-                    );
-                } else {
-                    r.warn(&format!(
-                        "{} is readable by group/others ({mode:o}; run `doctor --fix`)",
-                        hist_db.display()
-                    ));
+        for name in [
+            "history.db",
+            "env-allow.tsv",
+            "pins.tsv",
+            "snippets.tsv",
+            "jump.tsv",
+        ] {
+            let p = data_dir.join(name);
+            if let Ok(md) = fs::metadata(&p) {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = md.permissions().mode() & 0o777;
+                if mode & 0o077 != 0 {
+                    if fix {
+                        shellcraft_core::proc::set_private_mode(&p);
+                        println!("  fix   tightened {} permissions to 0600", p.display());
+                    } else {
+                        r.warn(&format!(
+                            "{} is readable by group/others ({mode:o}; run `doctor --fix`)",
+                            p.display()
+                        ));
+                    }
                 }
             }
         }
@@ -250,14 +255,39 @@ fn shell_syntax_check(shell: Shell, script: &str) -> Option<Result<(), String>> 
     let tmp = std::env::temp_dir().join(format!(
         "shellcraft-doctor-{}.{}",
         std::process::id(),
-        shell.name()
+        shell.file_ext()
     ));
     fs::write(&tmp, script).ok()?;
-    let out = Command::new(shell.name()).arg("-n").arg(&tmp).output();
+    let out = match shell {
+        Shell::Nushell => Command::new("nu")
+            .args(["--ide-check", "10"])
+            .arg(&tmp)
+            .output(),
+        Shell::Pwsh => {
+            let escaped = tmp.display().to_string().replace('\'', "''");
+            let ps = format!(
+                "$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('{escaped}', [ref]$null, [ref]$e); if ($e.Count -gt 0) {{ $e | ForEach-Object {{ $_.Message }}; exit 1 }}"
+            );
+            Command::new("pwsh")
+                .args(["-NoProfile", "-Command", &ps])
+                .output()
+        }
+        _ => Command::new(shell.name()).arg("-n").arg(&tmp).output(),
+    };
     let _ = fs::remove_file(&tmp);
     match out {
         Err(_) => None,
-        Ok(o) if o.status.success() => Some(Ok(())),
+        Ok(o) if o.status.success() => {
+            if shell == Shell::Nushell {
+                let stdout = String::from_utf8_lossy(&o.stdout);
+                if stdout.contains("\"type\":\"diagnostic\"")
+                    && stdout.contains("\"severity\":\"Error\"")
+                {
+                    return Some(Err(stdout.trim().to_string()));
+                }
+            }
+            Some(Ok(()))
+        }
         Ok(o) => Some(Err(String::from_utf8_lossy(&o.stderr).trim().to_string())),
     }
 }

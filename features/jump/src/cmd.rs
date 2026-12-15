@@ -102,13 +102,16 @@ pub fn run(cmd: JumpCmd) -> Result<()> {
             Ok(())
         }
         JumpCmd::Pin { name, path } => {
-            if name.is_empty() || name.contains(['\t', '\n', '/']) {
+            if name.is_empty() || name.contains(['\t', '\n', '\r', '/']) {
                 bail!("invalid pin name `{name}`");
             }
             let dir = match path {
                 Some(p) => p,
                 None => std::env::current_dir().context("current directory")?,
             };
+            if !dir.is_dir() {
+                bail!("{} is not a directory", dir.display());
+            }
             let abs = dir.canonicalize().unwrap_or(dir);
             let s = abs.to_string_lossy().into_owned();
             let pf = pins_path()?;
