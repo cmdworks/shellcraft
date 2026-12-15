@@ -135,6 +135,17 @@ pub fn run(
     fs::write(config_path, &text).with_context(|| format!("writing {}", config_path.display()))?;
     writeln!(out, "wrote {}", config_path.display())?;
     crate::setup::apply::run(config_path, Some(shell.name()), false, answers.wire_rc)?;
+    if yes(&ask(
+        input,
+        out,
+        "import existing zsh/bash/fish history? (y/n)",
+        "y",
+    )?) {
+        let _ = shellcraft_history::run(shellcraft_history::HistCmd::Import {
+            file: None,
+            shell: None,
+        });
+    }
     writeln!(
         out,
         "next: `shellcraft install` to install the tools you enabled, then restart your shell"

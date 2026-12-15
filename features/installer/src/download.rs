@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::io::Read;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -181,6 +182,7 @@ pub fn install_signed(
     let target = dest.join(bin);
     let tmp = dest.join(format!(".{bin}.tmp{}", std::process::id()));
     fs::write(&tmp, data)?;
+    #[cfg(unix)]
     fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))?;
     fs::rename(&tmp, &target)?;
     Ok(target)

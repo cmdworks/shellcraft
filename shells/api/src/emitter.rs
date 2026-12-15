@@ -81,6 +81,20 @@ pub trait ShellEmitter {
                     .or_insert_with(|| v.to_string());
             }
         }
+        if config.theme.name != "default" {
+            let ls = format!(
+                "di={}:ln={}:ex={}:pi={}:so={}:bd={}:cd={}:or={}",
+                pal.dir,
+                pal.version,
+                pal.ok,
+                pal.duration,
+                pal.git,
+                pal.duration,
+                pal.duration,
+                pal.err
+            );
+            themed.env.entry("LS_COLORS".to_string()).or_insert(ls);
+        }
         let ctx = build(self, &themed)?;
         let shell = self.kind().name();
         let wrap = |source| EmitError::Template { shell, source };

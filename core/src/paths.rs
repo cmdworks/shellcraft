@@ -17,29 +17,48 @@ pub fn config_path(get: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     }
     let base = match non_empty("XDG_CONFIG_HOME") {
         Some(x) => PathBuf::from(x),
-        None => PathBuf::from(non_empty("HOME")?).join(".config"),
+        None => match non_empty("HOME").or_else(|| non_empty("USERPROFILE")) {
+            Some(h) => PathBuf::from(h).join(".config"),
+            None => PathBuf::from(non_empty("APPDATA")?),
+        },
     };
     Some(base.join("shellcraft").join("shellcraft.toml"))
 }
 
-/// Cache directory: `$XDG_CACHE_HOME/shellcraft` or `$HOME/.cache/shellcraft`.
+/// Cache directory: `$XDG_CACHE_HOME/shellcraft`, `$HOME/.cache/shellcraft`, or `%LOCALAPPDATA%\shellcraft\cache`.
 pub fn cache_dir(get: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     let non_empty = |k: &str| get(k).filter(|v| !v.is_empty());
     let base = match non_empty("XDG_CACHE_HOME") {
         Some(x) => PathBuf::from(x),
-        None => PathBuf::from(non_empty("HOME")?).join(".cache"),
+        None => match non_empty("HOME").or_else(|| non_empty("USERPROFILE")) {
+            Some(h) => PathBuf::from(h).join(".cache"),
+            None => {
+                return Some(
+                    PathBuf::from(non_empty("LOCALAPPDATA")?)
+                        .join("shellcraft")
+                        .join("cache"),
+                )
+            }
+        },
     };
     Some(base.join("shellcraft"))
 }
 
-/// Data directory: `$XDG_DATA_HOME/shellcraft` or `$HOME/.local/share/shellcraft`.
+/// Data directory: `$XDG_DATA_HOME/shellcraft`, `$HOME/.local/share/shellcraft`, or `%LOCALAPPDATA%\shellcraft\data`.
 pub fn data_dir(get: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
     let non_empty = |k: &str| get(k).filter(|v| !v.is_empty());
     let base = match non_empty("XDG_DATA_HOME") {
         Some(x) => PathBuf::from(x),
-        None => PathBuf::from(non_empty("HOME")?)
-            .join(".local")
-            .join("share"),
+        None => match non_empty("HOME").or_else(|| non_empty("USERPROFILE")) {
+            Some(h) => PathBuf::from(h).join(".local").join("share"),
+            None => {
+                return Some(
+                    PathBuf::from(non_empty("LOCALAPPDATA")?)
+                        .join("shellcraft")
+                        .join("data"),
+                )
+            }
+        },
     };
     Some(base.join("shellcraft"))
 }

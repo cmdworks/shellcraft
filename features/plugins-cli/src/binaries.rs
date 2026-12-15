@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -63,6 +64,7 @@ fn install_one(b: &BinaryDef, dir: &Path) -> Result<String> {
     let path = dir.join(&b.name);
     let tmp = dir.join(format!(".{}.tmp", b.name));
     fs::write(&tmp, &data)?;
+    #[cfg(unix)]
     fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))?;
     fs::rename(&tmp, &path)?;
     Ok(sha256_hex(&data))

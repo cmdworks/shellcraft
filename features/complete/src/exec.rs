@@ -3,6 +3,7 @@
 use shellcraft_core::proc::wait_timeout;
 use std::fs;
 use std::io::Read as _;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -26,15 +27,22 @@ pub fn resolve(cmd: &str, path: &str) -> Option<PathBuf> {
     if cmd.contains('/') || cmd.is_empty() {
         return None; // relative or explicit paths are never run
     }
-    for dir in path.split(':').filter(|d| d.starts_with('/')) {
-        let p = Path::new(dir).join(cmd);
+    for dir in std::env::split_paths(path).filter(|d| d.is_absolute()) {
+        let p = dir.join(cmd);
         let Ok(meta) = fs::metadata(&p) else { continue };
-        if !meta.is_file() || meta.permissions().mode() & 0o111 == 0 {
-            continue;
+        #[cfg(unix)]
+        {
+            if !meta.is_file() || meta.permissions().mode() & 0o111 == 0 {
+                continue;
+            }
+            let dir_mode = fs::metadata(&dir).map_or(0o777, |m| m.permissions().mode());
+            if dir_mode & 0o002 != 0 || meta.permissions().mode() & 0o002 != 0 {
+                return None; // world-writable: anyone could have put it there
+            }
         }
-        let dir_mode = fs::metadata(dir).map_or(0o777, |m| m.permissions().mode());
-        if dir_mode & 0o002 != 0 || meta.permissions().mode() & 0o002 != 0 {
-            return None; // world-writable: anyone could have put it there
+        #[cfg(not(unix))]
+        if !meta.is_file() {
+            continue;
         }
         return Some(p);
     }

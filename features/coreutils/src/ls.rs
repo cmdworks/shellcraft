@@ -2,6 +2,7 @@
 
 use std::fs::{self, Metadata};
 use std::io::{self, IsTerminal, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -27,19 +28,54 @@ struct Item {
     kind: Kind,
 }
 
+fn meta_mtime(meta: &Metadata) -> i64 {
+    #[cfg(unix)]
+    {
+        meta.mtime()
+    }
+    #[cfg(not(unix))]
+    {
+        meta.modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs() as i64)
+    }
+}
+
+fn meta_mode(meta: &Metadata) -> u32 {
+    #[cfg(unix)]
+    {
+        meta.permissions().mode()
+    }
+    #[cfg(not(unix))]
+    {
+        if meta.permissions().readonly() {
+            0o444
+        } else {
+            0o644
+        }
+    }
+}
+
 fn kind_of(meta: &Metadata) -> Kind {
     let ft = meta.file_type();
     if ft.is_symlink() {
         Kind::Link
     } else if ft.is_dir() {
         Kind::Dir
-    } else if ft.is_fifo() {
-        Kind::Pipe
-    } else if ft.is_socket() || ft.is_block_device() || ft.is_char_device() {
-        Kind::Special
-    } else if meta.permissions().mode() & 0o111 != 0 {
-        Kind::Exec
     } else {
+        #[cfg(unix)]
+        {
+            if ft.is_fifo() {
+                return Kind::Pipe;
+            }
+            if ft.is_socket() || ft.is_block_device() || ft.is_char_device() {
+                return Kind::Special;
+            }
+            if meta.permissions().mode() & 0o111 != 0 {
+                return Kind::Exec;
+            }
+        }
         Kind::File
     }
 }
@@ -151,7 +187,7 @@ fn read_items(dir: &Path, opts: &Opts) -> Vec<Item> {
     items.sort_by(|a, b| {
         let by_dir = (a.kind != Kind::Dir).cmp(&(b.kind != Kind::Dir));
         let order = if opts.by_time {
-            b.meta.mtime().cmp(&a.meta.mtime())
+            meta_mtime(&b.meta).cmp(&meta_mtime(&a.meta))
         } else if opts.by_size {
             b.meta.len().cmp(&a.meta.len())
         } else {
@@ -250,8 +286,8 @@ fn write_long(out: &mut impl Write, items: &[Item], opts: &Opts, now: u64) -> io
         writeln!(
             out,
             "{} {size:>w$} {:>4} {}",
-            mode_string(it.meta.permissions().mode(), it.kind),
-            age(now, it.meta.mtime()),
+            mode_string(meta_mode(&it.meta), it.kind),
+            age(now, meta_mtime(&it.meta)),
             label(opts, it),
         )?;
     }

@@ -10,7 +10,7 @@
 | `setup` | ask a few questions, write the config, apply it |
 | `apply [--shell S] [--print \| --rc]` | generate the init script and cached tables; `--rc` adds a marked block to your rc file (with a backup); `--print` shows the script |
 | `path` | print the config path (`SHELLCRAFT_CONFIG` overrides it; `XDG_CONFIG_HOME` is honoured) |
-| `doctor` | check config, tools, generated script, rc wiring |
+| `doctor [--fix]` | check config, tools, generated script, rc wiring (`--fix` repairs missing/stale files) |
 | `stats`, `bench [N] [--shell S]`, `profile` | disk use and history; shell startup time with and without your setup; zsh `zprof` |
 | `uninstall [--purge]` (or the one-line `uninstall.sh`, see the README) | remove the rc block and generated files (the config is kept; `--purge` removes data too) |
 | `completions <shell>` | completions for shellcraft itself |
@@ -25,7 +25,7 @@
 | `update [--check]` | update every installed plugin, then shellcraft itself (not when a package manager installed it); `--check` only looks for a newer shellcraft |
 | `remove <name>` | remove a plugin |
 | `list` | bundled and installed plugins |
-| `plugin add\|update\|remove\|list\|search\|info\|link\|new\|check\|slots` | the full plugin commands (`add` shows a summary and asks; `link` uses a folder live while you develop) |
+| `plugin add\|update\|remove\|list\|search\|info\|link\|new\|check\|audit\|slots` | the full plugin commands (`audit` shows trust status, permissions and capabilities; `check` validates and flags hygiene warnings) |
 | `registry add\|remove\|list\|update\|init\|publish\|keygen\|sign\|trust` | registries and Ed25519 signing (`sign` signs a registry folder's `index.toml` or any release file) |
 | `pull <repo>` / `push -m "..."` | restore a whole setup (config and pinned plugins) from a git repository, or save it back |
 
@@ -37,9 +37,10 @@ Install flags for tools: `--dry-run`, `--native` (download a checksummed release
 | :--- | :--- |
 | `j <words>`, `ji <words>` (shell functions) | jump to a frecent directory; `ji` picks from a list. Backed by `jump add\|query\|list\|remove\|prune` |
 | `hist add\|search\|list\|stats\|suggest\|recent\|import\|prune` | command history (Ctrl-R); `import` loads existing zsh/bash/fish history; `prune` trims old, failed or matching commands |
-| `theme [name]` | list themes or switch one (recolours prompt, fzf, bat and shell highlighting) |
+| `theme [name]` | list themes or switch one (recolours prompt, fzf, bat, `LS_COLORS` and shell highlighting) |
+| `alias [list\|add\|remove]` | list, add or remove aliases in `shellcraft.toml` and re-apply |
 | `cheat [topic]` | cheat sheets (`shellcraft` is built in, the rest come from the `cheats` plugin) |
-| `pick [--query Q] [--filter Q]` | fuzzy picker for lines on stdin |
+| `pick [--query Q] [--filter Q] [--preview CMD]` | streaming fuzzy picker for lines on stdin with optional preview pane |
 | `files [path] [--dirs]` | list files or directories, honouring `.gitignore` |
 | `ls`, `cat` | directory listing and file viewer (shell aliases `ls`, `ll`, `la`, `lt`, `cat`) |
 | `suggest <word>` | closest command names in PATH (powers the command-not-found hint and `fix`) |

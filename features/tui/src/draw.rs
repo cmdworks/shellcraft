@@ -161,24 +161,45 @@ fn theme(f: &mut Frame, app: &App, area: Rect) {
         })
         .collect();
     list(f, l, "Theme", items, app.cursor);
-    let c = swatch(&app.previewed_theme());
-    let prompt = Line::from(vec![
-        Span::styled("~/code/app", Style::new().fg(c.0)),
+    let name = app.previewed_theme();
+    let c = swatch(&name);
+    let mut lines = vec![Line::from("")];
+    if name == "passionp" {
+        lines.push(Line::from(vec![
+            Span::styled(" ~/code/app ", Style::new().fg(c.0)),
+            Span::styled(" main ✔ ", Style::new().fg(c.1)),
+            Span::styled("node 20 ", Style::new().fg(c.2)),
+            Span::styled("❯", Style::new().fg(Color::Red)),
+            Span::styled("❯", Style::new().fg(Color::Yellow)),
+            Span::styled("❯", Style::new().fg(Color::Green)),
+            Span::raw("     "),
+            Span::styled("[1.2s]", Style::new().fg(Color::Yellow)),
+        ]));
+    } else {
+        lines.push(Line::from(vec![
+            Span::styled("~/code/app", Style::new().fg(c.0)),
+            Span::raw(" "),
+            Span::styled("main*", Style::new().fg(c.1)),
+            Span::raw(" "),
+            Span::styled("node 20", Style::new().fg(c.2)),
+            Span::raw(" "),
+            Span::styled("❯", Style::new().fg(c.3)),
+        ]));
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::from(vec![
+        Span::styled("git", Style::new().fg(c.3).add_modifier(Modifier::BOLD)),
         Span::raw(" "),
-        Span::styled("main*", Style::new().fg(c.1)),
+        Span::styled("commit", Style::new().fg(Color::Reset)),
         Span::raw(" "),
-        Span::styled("node 20", Style::new().fg(c.2)),
+        Span::styled("-m", Style::new().fg(c.2)),
         Span::raw(" "),
-        Span::styled("❯", Style::new().fg(c.3)),
-    ]);
+        Span::styled("\"ship it\"", Style::new().fg(Color::Yellow)),
+    ]));
+    lines.push(Line::from(""));
+    lines.push(Line::from("preview of the prompt and highlighting").style(DIM));
     f.render_widget(
-        Paragraph::new(vec![
-            Line::from(""),
-            prompt,
-            Line::from(""),
-            Line::from("preview of the prompt").style(DIM),
-        ])
-        .block(Block::bordered().title(format!(" {} ", app.previewed_theme()))),
+        Paragraph::new(lines).block(Block::bordered().title(format!(" {name} "))),
         r,
     );
 }

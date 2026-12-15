@@ -82,8 +82,26 @@ impl Plugin for Git {
             }
             None => {}
         }
+        let stash_opt = (ctx.opt)("stash").unwrap_or_default();
+        if !stash_opt.is_empty() {
+            let n = git_stash_count(ctx.cwd);
+            if n > 0 {
+                seg = seg.push(format!(" {stash_opt}{n}"), Tone::Tool);
+            }
+        }
         vec![seg]
     }
+}
+
+/// Number of entries in `.git/logs/refs/stash` (0 if none or not in a repo), without spawning `git`.
+pub fn git_stash_count(dir: &Path) -> usize {
+    let Some((_, gitdir)) = find_repo(dir) else {
+        return 0;
+    };
+    let common = common_dir(&gitdir);
+    fs::read_to_string(common.join("logs/refs/stash"))
+        .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
+        .unwrap_or(0)
 }
 
 /// Work tree root and git dir of the repository containing `dir`.
@@ -134,8 +152,25 @@ pub fn git_dirty(dir: &Path) -> Option<bool> {
     scan_repo(dir, true).map(RepoStatus::is_dirty)
 }
 
+fn meta_differs(m: &fs::Metadata, size: u32, mtime_s: u32, mtime_ns: u32) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        m.size() as u32 != size || m.mtime() as u32 != mtime_s || m.mtime_nsec() as u32 != mtime_ns
+    }
+    #[cfg(not(unix))]
+    {
+        let Ok(mod_t) = m.modified() else {
+            return true;
+        };
+        let Ok(dur) = mod_t.duration_since(std::time::UNIX_EPOCH) else {
+            return true;
+        };
+        m.len() as u32 != size || dur.as_secs() as u32 != mtime_s || dur.subsec_nanos() != mtime_ns
+    }
+}
+
 fn scan_repo(dir: &Path, stop_on_unstaged: bool) -> Option<RepoStatus> {
-    use std::os::unix::fs::MetadataExt;
     let (work, gitdir) = find_repo(dir)?;
     let data = fs::read(gitdir.join("index")).ok()?;
     let u32_at = |o: usize| {
@@ -194,10 +229,7 @@ fn scan_repo(dir: &Path, stop_on_unstaged: bool) -> Option<RepoStatus> {
         if !unstaged {
             match fs::symlink_metadata(work.join(&rel)) {
                 Ok(m) => {
-                    if m.size() as u32 != size
-                        || m.mtime() as u32 != mtime_s
-                        || m.mtime_nsec() as u32 != mtime_ns
-                    {
+                    if meta_differs(&m, size, mtime_s, mtime_ns) {
                         unstaged = true;
                     }
                 }
@@ -311,6 +343,10 @@ mod tests {
         git(&["reset", "-q", "HEAD", "--", "d/c.txt"]);
         fs::remove_file(root.join("d/c.txt")).expect("rm");
         assert_eq!(git_dirty(&root), Some(false));
+        assert_eq!(git_stash_count(&root), 0);
+        fs::write(root.join("a.txt"), "stashed").expect("write");
+        git(&["stash", "push", "-q", "-m", "wip"]);
+        assert_eq!(git_stash_count(&root), 1);
 
         assert_eq!(
             git_dirty(&std::env::temp_dir().join("sc-no-repo-here")),

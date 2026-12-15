@@ -59,6 +59,8 @@ pub enum PluginCmd {
     },
     /// Validate a plugin directory and run its segments once
     Check { path: PathBuf },
+    /// Show trust status, declared permissions and capabilities of installed plugins
+    Audit,
     /// Refresh a plugin cache (started in the background by the prompt)
     #[command(hide = true)]
     Refresh {
@@ -196,6 +198,7 @@ pub fn run(cmd: PluginCmd, host: &Host) -> Result<()> {
         PluginCmd::Update { name, yes } => manage::update(name.as_deref(), yes, host),
         PluginCmd::New { name, kind } => scaffold::scaffold(&name, &kind),
         PluginCmd::Check { path } => check::check(&path),
+        PluginCmd::Audit => check::audit(config_path),
         PluginCmd::Refresh { kind, name, dir } => {
             let cache_dir = paths::cache_dir(|k| std::env::var(k).ok())
                 .context("cannot locate cache dir: set HOME")?;

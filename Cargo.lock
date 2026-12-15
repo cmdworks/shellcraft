@@ -1631,6 +1631,7 @@ dependencies = [
  "anyhow",
  "clap",
  "shellcraft-core",
+ "shellcraft-plugin",
  "shellcraft-shell",
 ]
 

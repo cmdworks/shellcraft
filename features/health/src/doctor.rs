@@ -40,12 +40,24 @@ pub struct DoctorArgs {
     /// zsh, bash or fish (default: [shell] default, then $SHELL)
     #[arg(long)]
     pub shell: Option<String>,
+    /// Repair missing config, stale init scripts/caches and missing rc wiring automatically
+    #[arg(long)]
+    pub fix: bool,
 }
 
 pub fn run(config_path: &Path, args: DoctorArgs) -> Result<()> {
     let shell = args.shell.as_deref();
+    let fix = args.fix;
     let mut r = Report { failed: 0 };
     println!("shellcraft {} doctor", env!("CARGO_PKG_VERSION"));
+
+    if fix && !config_path.exists() {
+        if let Some(parent) = config_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(config_path, shellcraft_core::DEFAULT_CONFIG)?;
+        println!("  fix   wrote default config to {}", config_path.display());
+    }
 
     let cfg = match fs::read_to_string(config_path) {
         Ok(text) => match Config::from_toml(&text) {
@@ -60,7 +72,7 @@ pub fn run(config_path: &Path, args: DoctorArgs) -> Result<()> {
         },
         Err(_) => {
             r.fail(&format!(
-                "no config at {} (run `shellcraft init`)",
+                "no config at {} (run `shellcraft init` or `shellcraft doctor --fix`)",
                 config_path.display()
             ));
             bail!("doctor found 1 problem");
@@ -88,16 +100,37 @@ pub fn run(config_path: &Path, args: DoctorArgs) -> Result<()> {
     };
 
     let mut cfg = cfg;
-    let (expected, _) = shellcraft_shell::generate(&mut cfg, shell, config_path)?;
-    let init = paths::cache_dir(env).map(|d| d.join(format!("init.{}", shell.file_ext())));
+    let (expected, plugins) = shellcraft_shell::generate(&mut cfg, shell, config_path)?;
+    let cache_dir = paths::cache_dir(env);
+    let init = cache_dir
+        .as_deref()
+        .map(|d| d.join(format!("init.{}", shell.file_ext())));
+    let mut needs_write = false;
     match init.as_deref().map(fs::read_to_string) {
         Some(Ok(actual)) if actual == expected => r.ok(&format!(
             "init script is up to date ({})",
             init.as_deref()
                 .map_or_else(String::new, |p| p.display().to_string())
         )),
-        Some(Ok(_)) => r.fail("init script is stale (run `shellcraft apply`)"),
-        _ => r.fail("init script missing (run `shellcraft apply`)"),
+        Some(Ok(_)) if fix => {
+            needs_write = true;
+        }
+        Some(Ok(_)) => r.fail("init script is stale (run `shellcraft apply` or `doctor --fix`)"),
+        _ if fix => {
+            needs_write = true;
+        }
+        _ => r.fail("init script missing (run `shellcraft apply` or `doctor --fix`)"),
+    }
+    if needs_write {
+        if let (Some(dir), Some(init_path)) = (cache_dir.as_deref(), init.as_deref()) {
+            fs::create_dir_all(dir)?;
+            fs::write(init_path, &expected)?;
+            let _ = shellcraft_plugin::store::bake(dir, &plugins);
+            let _ = shellcraft_core::cache::store(&dir.join("config.bin"), config_path, &cfg);
+            println!("  fix   regenerated {}", init_path.display());
+        } else {
+            r.fail("cannot locate cache dir to regenerate init script");
+        }
     }
 
     match shell_syntax_check(shell, &expected) {
@@ -115,8 +148,29 @@ pub fn run(config_path: &Path, args: DoctorArgs) -> Result<()> {
     match rc_path(shell) {
         Ok(path) => match fs::read_to_string(&path) {
             Ok(t) if t.contains(rc::MARK_BEGIN) => r.ok(&format!("{} is wired", path.display())),
+            existing if fix => {
+                if let Some(init_path) = init.as_deref() {
+                    let init_q =
+                        shellcraft_shell::quote_for(shell, &init_path.display().to_string());
+                    let line = match shell {
+                        Shell::Fish => format!("test -r {init_q}; and source {init_q}"),
+                        Shell::Nushell => format!("source {init_q}"),
+                        Shell::Pwsh => format!("if (Test-Path {init_q}) {{ . {init_q} }}"),
+                        _ => format!("[ -r {init_q} ] && . {init_q}"),
+                    };
+                    let prev = existing.unwrap_or_default();
+                    let updated = rc::upsert(&prev, &line);
+                    if let Some(parent) = path.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    fs::write(&path, updated)?;
+                    println!("  fix   wired {}", path.display());
+                } else {
+                    r.fail("cannot locate init script to wire rc file");
+                }
+            }
             _ => r.fail(&format!(
-                "{} is not wired (run `shellcraft apply --rc`)",
+                "{} is not wired (run `shellcraft apply --rc` or `doctor --fix`)",
                 path.display()
             )),
         },

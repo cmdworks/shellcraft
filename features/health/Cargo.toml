@@ -10,6 +10,7 @@ rust-version.workspace = true
 anyhow = { workspace = true }
 clap = { workspace = true }
 shellcraft-core = { workspace = true }
+shellcraft-plugin = { workspace = true }
 shellcraft-shell = { workspace = true }
 
 [lints]

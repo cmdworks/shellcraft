@@ -604,7 +604,10 @@ pub(super) fn link(dir: &Path, host: &Host) -> Result<()> {
             m.name
         );
     }
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&src, &target)?;
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_dir(&src, &target)?;
     let binaries = match super::binaries::fetch_for(&m, &data) {
         Ok(b) => b,
         Err(e) => {

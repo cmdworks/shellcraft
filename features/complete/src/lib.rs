@@ -12,8 +12,8 @@ mod parse;
 pub use cmd::{run, CompleteArgs};
 
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::time::UNIX_EPOCH;
 
 pub use cache::TTL_SECS;
 use cache::{cache_file, read_cache, write_cache};
@@ -37,7 +37,13 @@ pub fn spec_for(node: &[String], path: &str, cache_dir: &Path, policy: &Policy) 
         return None;
     }
     let exe = resolve(cmd, path)?;
-    let mtime = fs::metadata(&exe).ok()?.mtime();
+    let mtime = fs::metadata(&exe)
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_secs() as i64;
     let file = cache_file(cache_dir, node);
     if let Some(spec) = read_cache(&file, mtime) {
         return Some(spec);
@@ -220,7 +226,13 @@ mod tests {
         );
         // a changed binary invalidates its cache entry
         let file = cache_file(&cache, &["okay".to_string()]);
-        let mtime = fs::metadata(bin.join("okay")).expect("meta").mtime();
+        let mtime = fs::metadata(bin.join("okay"))
+            .expect("meta")
+            .modified()
+            .expect("mod")
+            .duration_since(UNIX_EPOCH)
+            .expect("epoch")
+            .as_secs() as i64;
         assert!(read_cache(&file, mtime).is_some() && read_cache(&file, mtime + 1).is_none());
         for d in [bin, cache] {
             let _ = fs::remove_dir_all(d);

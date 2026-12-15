@@ -292,3 +292,52 @@ fn reapply_refreshes_all_previously_generated_shells() {
     assert!(zsh_init.contains("v2"), "zsh updated");
     assert!(fish_init.contains("v2"), "fish also updated: {fish_init}");
 }
+
+#[test]
+fn doctor_fix_alias_cli_and_plugin_audit() {
+    let e = Env::new("doctor-fix-alias");
+    // doctor --fix creates missing config, init script and rc wiring from scratch
+    let out = e.run(&["doctor", "--shell", "zsh", "--fix"]);
+    assert!(
+        out.status.success(),
+        "{}\n{}",
+        text(&out.stdout),
+        text(&out.stderr)
+    );
+    assert!(e.cfg().exists(), "config created");
+    assert!(e.dir.join(".zshrc").exists(), "rc wired");
+    assert!(e.run(&["doctor", "--shell", "zsh"]).status.success());
+
+    // alias add / list / remove updates config and re-applies
+    let cfg = std::fs::read_to_string(e.cfg()).expect("cfg");
+    std::fs::write(
+        e.cfg(),
+        cfg.replace("# default = \"zsh\"", "default = \"zsh\""),
+    )
+    .expect("set default");
+    let add = e.run(&["alias", "add", "gs", "git", "status", "-sb"]);
+    assert!(
+        add.status.success(),
+        "{}\n{}",
+        text(&add.stdout),
+        text(&add.stderr)
+    );
+    let listed = e.run(&["alias", "list"]);
+    assert!(text(&listed.stdout).contains("git status -sb"));
+    let init = std::fs::read_to_string(e.dir.join("cache/shellcraft/init.zsh")).expect("init");
+    assert!(init.contains("alias gs="), "{init}");
+    assert!(e.run(&["alias", "remove", "gs"]).status.success());
+
+    // plugin audit works cleanly with no plugins and after installing one
+    let empty_audit = e.run(&["plugin", "audit"]);
+    assert!(empty_audit.status.success());
+    assert!(e.run(&["install", "docker"]).status.success());
+    let audit = e.run(&["plugin", "audit"]);
+    assert!(
+        audit.status.success()
+            && text(&audit.stdout).contains("docker")
+            && text(&audit.stdout).contains("hash-ok"),
+        "{}",
+        text(&audit.stdout)
+    );
+}

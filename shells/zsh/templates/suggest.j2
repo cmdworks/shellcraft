@@ -84,7 +84,10 @@ if command -v shellcraft >/dev/null; then
         skip=0; continue
       elif (( expect )) && [[ $w == [A-Za-z_][A-Za-z0-9_]#=* ]]; then
         region_highlight+=("$start $(( start + ${#${w%%=*}} )) fg={% endraw %}{{ hl.variable.zsh }}{% raw %} memo=shellcraft"); continue
-      elif (( expect )) && ! { (( prefix )) && [[ $w == -* ]] }; then
+      elif (( expect && prefix )) && [[ $w == -* ]]; then
+        case $w in -u|-g|-h|-p|-C|-T|-I|-n|-P|-L) skip=1 ;; esac
+        st=fg={% endraw %}{{ hl.param.zsh }}{% raw %}
+      elif (( expect )); then
         if (( $+commands[$w] || $+aliases[$w] || $+functions[$w] || $+builtins[$w] || $reswords[(Ie)$w] )) || [[ -x $w ]]; then
           st=fg={% endraw %}{{ hl.command.zsh }}{% raw %},bold
         elif (( end == n )); then
@@ -92,10 +95,11 @@ if command -v shellcraft >/dev/null; then
         else
           st=fg={% endraw %}{{ hl.error.zsh }}{% raw %}
         fi
-        case $w in sudo|doas|env|command|exec|nohup|time|builtin|noglob|nocorrect|xargs) prefix=1 ;; *) expect=0 ;; esac
+        case $w in sudo|doas|env|command|exec|nohup|time|builtin|noglob|nocorrect|xargs) prefix=1 ;; *) expect=0; prefix=0 ;; esac
       elif [[ $w == -* ]]; then st=fg={% endraw %}{{ hl.param.zsh }}{% raw %}
       elif [[ $w == [\'\"]* ]]; then st=fg={% endraw %}{{ hl.quote.zsh }}{% raw %}
       elif [[ $w == \$* ]]; then st=fg={% endraw %}{{ hl.variable.zsh }}{% raw %}
+      elif [[ -e ${~w} ]] 2>/dev/null; then st=underline
       else continue
       fi
       region_highlight+=("$start $end $st memo=shellcraft")

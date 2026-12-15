@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
 
 use anyhow::{bail, Result};
 
@@ -39,14 +39,21 @@ pub fn closest(word: &str, path: &str, max: usize) -> Vec<String> {
     }
     let limit = (word.chars().count() / 3).max(1);
     let mut names = BTreeSet::new();
-    for dir in path.split(':').filter(|d| !d.is_empty()) {
-        let Ok(rd) = fs::read_dir(Path::new(dir)) else {
+    for dir in std::env::split_paths(path).filter(|d| !d.as_os_str().is_empty()) {
+        let Ok(rd) = fs::read_dir(dir) else {
             continue;
         };
         for e in rd.flatten() {
-            let executable = e
-                .metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+            let executable = e.metadata().is_ok_and(|m| {
+                #[cfg(unix)]
+                {
+                    m.is_file() && m.permissions().mode() & 0o111 != 0
+                }
+                #[cfg(not(unix))]
+                {
+                    m.is_file()
+                }
+            });
             if let (true, Some(n)) = (executable, e.file_name().to_str()) {
                 names.insert(n.to_string());
             }

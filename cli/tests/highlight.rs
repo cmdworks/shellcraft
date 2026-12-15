@@ -131,6 +131,19 @@ fn zsh_suggests_and_colours_without_starting_a_process() {
     for want in ["0 3 fg=magenta", "8 12 fg=green,bold", "13 15 fg=cyan"] {
         assert!(text.contains(want), "{want} missing in:\n{text}"); // assignment, sudo, its option
     }
+    // option-with-value after sudo (`-u root`) does not swallow the real command (`ls`)
+    let text = zsh(
+        &root,
+        r#"BUFFER='sudo -u root ls /tmp'; CURSOR=${#BUFFER}; _sc_line_update; print -l -- $region_highlight"#,
+    );
+    for want in [
+        "0 4 fg=green,bold",
+        "5 7 fg=cyan",
+        "13 15 fg=green,bold",
+        "16 20 underline",
+    ] {
+        assert!(text.contains(want), "{want} missing in:\n{text}");
+    }
 
     // suggestion: this directory first, then anywhere; never the typed text itself; not for failures
     let sug = |cwd: &str, buf: &str| {

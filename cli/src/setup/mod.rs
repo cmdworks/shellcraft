@@ -1,5 +1,6 @@
 //! Config and shell integration: `init`, `apply`, `uninstall`, `setup` (wizard) and `theme`.
 
+pub mod alias;
 pub mod apply;
 pub mod init;
 pub mod theme;
