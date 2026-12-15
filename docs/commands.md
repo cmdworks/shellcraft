@@ -40,10 +40,12 @@ Install flags for tools: `--dry-run`, `--native` (download a checksummed release
 | `theme [name]` | list themes or switch one (recolours prompt, fzf, bat, `LS_COLORS` and shell highlighting) |
 | `alias [list\|add\|remove]` | list, add or remove aliases in `shellcraft.toml` and re-apply |
 | `snip [list\|add\|remove\|pick]` | save, list, remove or fuzzy-pick reusable command snippets (`Alt-S` in zsh/bash/fish) |
-| `env allow\|deny\|status\|list\|export` | direnv-style trust-approved per-directory `.shellenv` loader (SHA-256 verified, upward search, clean enter/leave restore/unset; optional `[env_loader] auto = true`, `files = [".shellenv"]`) |
+| `tasks [--list\|--run]` | zero-subprocess project task picker (`package.json`, `Makefile`, `justfile`, `Cargo.toml`; `Alt-T` in zsh/bash/fish) |
+| `sandbox [--net] [--rw DIR]... -- <cmd>` | run any command inside an OS-native read-only sandbox (macOS `sandbox-exec` / Linux `bwrap`, hiding `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`) |
+| `env allow\|deny\|status\|list\|export` | direnv-style trust-approved per-directory `.shellenv` loader (SHA-256 verified, upward search, `PATH_ADD`, clean enter/leave restore/unset; optional `[env_loader] auto = true`, `files = [".shellenv"]`) |
 | `fix [--cmd CMD] [--exit N]` | deterministic recovery suggestion for the last failed command (wired into the `fix` shell function in zsh/bash/fish) |
 | `cheat [topic]` | cheat sheets (`shellcraft` is built in, the rest come from the `cheats` plugin) |
-| `pick [--query Q] [--filter Q] [--preview CMD]` | streaming fuzzy picker for lines on stdin with optional preview pane |
+| `pick [--query Q] [--filter Q] [--preview CMD] [--meta] [--cwd DIR]` | streaming fuzzy picker for lines on stdin with optional preview pane and `Ctrl-R` scope toggle (`all`/`here`/`ok`) |
 | `files [path] [--dirs]` | list files or directories, honouring `.gitignore` |
 | `ls`, `cat` | directory listing and file viewer (shell aliases `ls`, `ll`, `la`, `lt`, `cat`) |
 | `suggest <word>` | closest command names in PATH (powers the command-not-found hint and `fix`) |

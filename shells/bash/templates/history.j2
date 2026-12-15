@@ -5,10 +5,16 @@ if command -v shellcraft >/dev/null; then
   if (( BASH_VERSINFO[0] >= 5 )); then
     {% raw %}PS0="${PS0-}\${_sc_z:0:\$(( _sc_t0 = \${EPOCHREALTIME/./} / 1000, 0 ))}"{% endraw %}
   fi
+{%- if prompt.shell_integration %}
+  PS0="${PS0-}\[\e]133;C\a\]"
+{%- endif %}
   _sc_hist_hook() {
     local ec=$? line
     _sc_ec=$ec
     _sc_ms=0
+{%- if prompt.shell_integration %}
+    printf '\e]133;D;%d\a\e]7;file://%s%s\a\e]133;A\a' "$ec" "${HOSTNAME:-localhost}" "$PWD"
+{%- endif %}
     if [ -n "${_sc_t0-}" ]; then
       _sc_ms=$(( ${EPOCHREALTIME/./} / 1000 - _sc_t0 ))
       (( _sc_ms < 0 )) && _sc_ms=0
@@ -122,7 +128,7 @@ if command -v shellcraft >/dev/null; then
 {%- if not atuin %}
     _sc_hist_widget() {
       local sel
-      sel=$(command shellcraft hist search | command shellcraft pick --query "$READLINE_LINE") || return 0
+      sel=$(command shellcraft hist search --with-meta | command shellcraft pick --meta --cwd "$PWD" --query "$READLINE_LINE") || return 0
       READLINE_LINE=$sel
       READLINE_POINT={% raw %}${#sel}{% endraw %}
     }
@@ -148,25 +154,39 @@ if command -v shellcraft >/dev/null; then
     READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT}$sel${READLINE_LINE:$READLINE_POINT}"
     READLINE_POINT=$((READLINE_POINT + {% raw %}${#sel}{% endraw %}))
   }
+  _sc_task_widget() {
+    local sel
+    sel=$(command shellcraft tasks) || return 0
+    READLINE_LINE="${READLINE_LINE:0:$READLINE_POINT}$sel${READLINE_LINE:$READLINE_POINT}"
+    READLINE_POINT=$((READLINE_POINT + {% raw %}${#sel}{% endraw %}))
+  }
   bind -x '"\C-t": _sc_file_widget'
   bind -x '"\ec": _sc_cd_widget'
   bind -x '"ç": _sc_cd_widget'  # Option+C in macOS Terminal
   bind -x '"\es": _sc_snip_widget'
+  bind -x '"\et": _sc_task_widget'
+{%- if safety.confirm_dangerous or safety.warn_secrets %}
+  _sc_safe_check() {
+    local b="$READLINE_LINE" hit=0 msg=""
 {%- if safety.confirm_dangerous %}
-{% raw %}  _sc_safe_check() {
-    local b="$READLINE_LINE" hit=0
-    if [[ $b == *'rm -rf /'* || $b == *'rm -fr /'* || $b == *'rm -rf ~'* || $b == *'rm -rf *'* \
+{% raw %}    if [[ $b == *'rm -rf /'* || $b == *'rm -fr /'* || $b == *'rm -rf ~'* || $b == *'rm -rf *'* \
        || $b == *'chmod -R 777 /'* || $b == *'dd '*'of=/dev/'* \
        || ( $b == *'git push'* && ( $b == *' --force'* || $b == *' -f '* || $b == *' -f' ) && ( $b == *' main'* || $b == *' master'* ) ) \
        || ( ( $b == *'curl '* || $b == *'wget '* ) && ( $b == *'| sh'* || $b == *'| bash'* || $b == *'| zsh'* ) ) ]]; then
-      hit=1
+      hit=1; msg="shellcraft safety: dangerous command — press y to run, any other key to cancel: "
     fi{% endraw %}
 {%- for pat in safety.patterns %}{%- if pat %}
-    [[ $b == *{{ pat|q }}* ]] && hit=1
+    [[ $b == *{{ pat|q }}* ]] && { hit=1; msg="shellcraft safety: matched custom rule — press y to run, any other key to cancel: "; }
 {%- endif %}{%- endfor %}
+{%- endif %}
+{%- if safety.warn_secrets %}
+{% raw %}    if (( !hit )) && [[ $b == *'ghp_'* || $b == *'github_pat_'* || $b == *'glpat-'* || $b == *'sk-ant-'* || $b == *'sk-proj-'* || $b == *'xoxb-'* || $b == *'xoxp-'* || $b == *'-----BEGIN '* || $b == *'AKIA'[A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9]* || $b == *'Authorization: Bearer '* || $b == *'Authorization: Basic '* ]]; then
+      hit=1; msg="shellcraft safety: possible secret in command — press y to run, any other key to cancel: "
+    fi{% endraw %}
+{%- endif %}
 {% raw %}    if (( hit )); then
       local ans=""
-      printf '\nshellcraft safety: dangerous command — press y to run, any other key to cancel: ' >/dev/tty
+      printf '\n%s' "$msg" >/dev/tty
       read -r -n 1 ans </dev/tty
       printf '\n' >/dev/tty
       [[ $ans == [yY] ]] || { READLINE_LINE=""; READLINE_POINT=0; }

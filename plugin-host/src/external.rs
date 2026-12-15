@@ -245,6 +245,131 @@ fn segment_command(command: &str, cwd: &Path, cache_dir: &Path, sandbox: bool) -
     c
 }
 
+/// Run an arbitrary command interactively inside an OS-native sandbox (`sandbox-exec` on macOS,
+/// `bwrap` on Linux): read-only rootfs, optional network (`allow_net`), optional writable `rw_dirs`,
+/// and `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube` hidden. Returns the child's exit status code.
+pub fn run_sandboxed(
+    cmd: &[String],
+    cwd: &Path,
+    allow_net: bool,
+    rw_dirs: &[PathBuf],
+) -> std::io::Result<i32> {
+    let Some((prog, args)) = cmd.split_first() else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "missing command to run",
+        ));
+    };
+    #[cfg(target_os = "macos")]
+    {
+        if !Path::new("/usr/bin/sandbox-exec").is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "macOS sandbox-exec not found",
+            ));
+        }
+        let home = std::env::var("HOME").unwrap_or_default();
+        let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+        let canon_or_raw = |p: &Path| {
+            fs::canonicalize(p).unwrap_or_else(|_| {
+                p.parent()
+                    .and_then(|par| fs::canonicalize(par).ok())
+                    .and_then(|cp| p.file_name().map(|n| cp.join(n)))
+                    .unwrap_or_else(|| p.to_path_buf())
+            })
+        };
+        let mut profile = String::from("(version 1)\n(allow default)\n");
+        if !allow_net {
+            profile.push_str("(deny network*)\n");
+        }
+        profile.push_str("(deny file-write*)\n");
+        profile.push_str(
+            "(allow file-write* (subpath \"/tmp\") (subpath \"/private/tmp\") (subpath \"/dev\")",
+        );
+        for d in rw_dirs {
+            let abs = if d.is_absolute() {
+                d.clone()
+            } else {
+                cwd.join(d)
+            };
+            let can = canon_or_raw(&abs);
+            profile.push_str(&format!(
+                " (subpath \"{}\") (subpath \"{}\")",
+                esc(&abs.display().to_string()),
+                esc(&can.display().to_string())
+            ));
+        }
+        profile.push_str(")\n");
+        if !home.is_empty() {
+            let home_canon = canon_or_raw(Path::new(&home));
+            for secret in [".ssh", ".aws", ".gnupg", ".kube"] {
+                let raw_p = esc(&format!("{home}/{secret}"));
+                let can_p = esc(&home_canon.join(secret).display().to_string());
+                profile.push_str(&format!(
+                    "(deny file-read* (subpath \"{raw_p}\") (subpath \"{can_p}\"))\n"
+                ));
+            }
+        }
+        let status = Command::new("/usr/bin/sandbox-exec")
+            .args(["-p", &profile, prog])
+            .args(args)
+            .current_dir(cwd)
+            .status()?;
+        Ok(status.code().unwrap_or(1))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if sandbox_backend() != Some("bwrap") {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "bubblewrap (`bwrap`) not found on PATH",
+            ));
+        }
+        let mut c = Command::new("bwrap");
+        if !allow_net {
+            c.arg("--unshare-net");
+        }
+        c.args([
+            "--ro-bind",
+            "/",
+            "/",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "--tmpfs",
+            "/tmp",
+        ]);
+        for d in rw_dirs {
+            let abs = if d.is_absolute() {
+                d.clone()
+            } else {
+                cwd.join(d)
+            };
+            let p = fs::canonicalize(&abs).unwrap_or(abs);
+            c.arg("--bind").arg(&p).arg(&p);
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            for secret in [".ssh", ".aws", ".gnupg", ".kube"] {
+                let p = PathBuf::from(&home).join(secret);
+                if p.is_dir() {
+                    c.arg("--tmpfs").arg(p);
+                }
+            }
+        }
+        let status = c.arg("--").arg(prog).args(args).current_dir(cwd).status()?;
+        Ok(status.code().unwrap_or(1))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (prog, args, cwd, allow_net, rw_dirs);
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "sandboxing requires macOS (sandbox-exec) or Linux (bwrap)",
+        ))
+    }
+}
+
 /// Run `command` in `cwd` (2 s limit) and store its first output line for the prompt.
 pub fn refresh(name: &str, command: &str, cwd: &Path, cache_dir: &Path) -> std::io::Result<()> {
     let sandbox = std::env::var_os("SHELLCRAFT_SANDBOX").is_some_and(|v| !v.is_empty() && v != "0");

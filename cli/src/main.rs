@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use setup::{alias, apply, env_loader, init, snip, theme, uninstall, wizard};
+use setup::{alias, apply, env_loader, init, snip, tasks, theme, uninstall, wizard};
 use shellcraft_core::paths;
 use shellcraft_plugins_cli::{Host, PluginCmd, RegistryCmd};
 
@@ -82,6 +82,20 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         exit: i32,
     },
+    /// Run a command inside an OS-native read-only sandbox (macOS sandbox-exec / Linux bwrap)
+    Sandbox {
+        /// Allow outbound network access (denied by default)
+        #[arg(long)]
+        net: bool,
+        /// Allow writing inside this directory (repeatable)
+        #[arg(long = "rw")]
+        rw: Vec<PathBuf>,
+        /// Command and arguments to run inside the sandbox
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
+    /// Discover and fuzzy-pick project tasks (package.json, Makefile, justfile, Cargo.toml)
+    Tasks(tasks::TasksArgs),
     /// Print the closest command names in PATH (command-not-found and `fix` use this)
     Suggest(shellcraft_not_found::SuggestArgs),
     /// Install plugins by name (`shellcraft install docker`), or tools with your package manager
@@ -365,6 +379,15 @@ fn main() -> Result<()> {
         Command::Snip { cmd } => snip::run(cmd),
         Command::Env { cmd } => env_loader::run(&config_path()?, cmd),
         Command::Fix { cmd, exit } => run_fix(cmd, exit),
+        Command::Sandbox { net, rw, command } => {
+            let cwd = std::env::current_dir()?;
+            let code = shellcraft_plugin::external::run_sandboxed(&command, &cwd, net, &rw)?;
+            if code != 0 {
+                std::process::exit(code);
+            }
+            Ok(())
+        }
+        Command::Tasks(a) => tasks::run(a),
         Command::Suggest(a) => shellcraft_not_found::run(a),
         Command::Install(a) => with_host(&builtin_commands(), true, |h| {
             let rest = if a.names.is_empty() {

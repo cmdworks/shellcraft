@@ -73,6 +73,7 @@ enum Action {
     Down,
     PageUp,
     PageDown,
+    ToggleScope,
     Accept,
     Cancel,
     None,
@@ -88,6 +89,7 @@ fn action(k: KeyEvent) -> Action {
         KeyCode::Char('p' | 'k') if ctrl => Action::Up,
         KeyCode::Char('n' | 'j') if ctrl => Action::Down,
         KeyCode::Char('u') if ctrl => Action::ClearQuery,
+        KeyCode::Char('r') if ctrl => Action::ToggleScope,
         KeyCode::Char(c) if !ctrl => Action::Type(c),
         KeyCode::Backspace => Action::Backspace,
         KeyCode::Up => Action::Up,
@@ -316,12 +318,110 @@ pub fn interactive(items: &[String], initial: &str, height: u16) -> Result<Optio
     interactive_stream(rx, initial, height, None)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    All,
+    Here,
+    Ok,
+}
+
+impl Scope {
+    fn next(self, has_cwd: bool) -> Self {
+        match self {
+            Self::All => {
+                if has_cwd {
+                    Self::Here
+                } else {
+                    Self::Ok
+                }
+            }
+            Self::Here => Self::Ok,
+            Self::Ok => Self::All,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Here => "here",
+            Self::Ok => "ok",
+        }
+    }
+}
+
+fn split_meta(item: &str, meta: bool) -> (&str, Option<&str>) {
+    if !meta {
+        return (item, None);
+    }
+    match item.split_once('\t') {
+        Some((v, m)) => (v, Some(m)),
+        None => (item, None),
+    }
+}
+
+fn rank_scoped(
+    items: &[String],
+    query: &str,
+    meta: bool,
+    scope: Scope,
+    cwd: Option<&str>,
+) -> Vec<usize> {
+    let keep = |item: &str| -> bool {
+        if !meta || scope == Scope::All {
+            return true;
+        }
+        let Some((_, m)) = item.split_once('\t') else {
+            return false;
+        };
+        match scope {
+            Scope::All => true,
+            Scope::Here => cwd.is_some_and(|c| m.trim_end().ends_with(c)),
+            Scope::Ok => m.trim_start().starts_with("ok "),
+        }
+    };
+    if query.trim().is_empty() {
+        return items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| keep(s).then_some(i))
+            .collect();
+    }
+    let mut matcher = Matcher::new(Config::DEFAULT);
+    let pat = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
+    let mut buf = Vec::new();
+    let mut scored: Vec<(usize, u32)> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| keep(s))
+        .filter_map(|(i, s)| {
+            let (val, _) = split_meta(s, meta);
+            pat.score(Utf32Str::new(val, &mut buf), &mut matcher)
+                .map(|sc| (i, sc))
+        })
+        .collect();
+    scored.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    scored.into_iter().map(|(i, _)| i).collect()
+}
+
 /// Streaming picker: reads items as they arrive on `rx` so large lists open immediately.
 pub fn interactive_stream(
     rx: Receiver<String>,
     initial: &str,
     height: u16,
     preview_cmd: Option<&str>,
+) -> Result<Option<String>> {
+    interactive_stream_with_meta(rx, initial, height, preview_cmd, false, None)
+}
+
+/// Like [`interactive_stream`], optionally splitting `value<TAB>metadata` rows (`meta = true`)
+/// and allowing `Ctrl-R` to cycle between `all`, `here` (matching `cwd`), and `ok` scopes.
+pub fn interactive_stream_with_meta(
+    rx: Receiver<String>,
+    initial: &str,
+    height: u16,
+    preview_cmd: Option<&str>,
+    meta: bool,
+    cwd: Option<&str>,
 ) -> Result<Option<String>> {
     let mut tty = open_tty()?;
     // A pty without a window size reports 0x0.
@@ -362,7 +462,8 @@ pub fn interactive_stream(
     }
 
     let mut query = initial.to_string();
-    let mut ranked = rank(&items, &query);
+    let mut scope = Scope::All;
+    let mut ranked = rank_scoped(&items, &query, meta, scope, cwd);
     let (mut sel, mut top) = (0usize, 0usize);
     let mut last_preview_item: Option<String> = None;
     let mut preview_lines: Vec<String> = Vec::new();
@@ -377,7 +478,9 @@ pub fn interactive_stream(
                 top = sel + 1 - list_rows;
             }
             if let (true, Some(pcmd)) = (show_preview, preview_cmd) {
-                let cur = ranked.get(sel).map(|&i| items[i].clone());
+                let cur = ranked
+                    .get(sel)
+                    .map(|&i| split_meta(&items[i], meta).0.to_string());
                 if cur != last_preview_item {
                     preview_lines = cur
                         .as_deref()
@@ -388,7 +491,34 @@ pub fn interactive_stream(
             }
             // frame (clamped strictly under `cols` columns so the header never wraps)
             let suffix = if stream_open { "…" } else { "" };
-            let counts = format!("  {}/{}{suffix}", ranked.len(), items.len());
+            let cur_meta = if meta {
+                ranked
+                    .get(sel)
+                    .and_then(|&i| split_meta(&items[i], true).1)
+                    .unwrap_or("")
+            } else {
+                ""
+            };
+            let counts = if meta {
+                let base = format!(
+                    "  [{}] {}/{}{suffix}",
+                    scope.label(),
+                    ranked.len(),
+                    items.len()
+                );
+                if cur_meta.is_empty() {
+                    base
+                } else {
+                    let meta_budget = total_cols.saturating_sub(base.len() + 14);
+                    if meta_budget >= 8 {
+                        format!("{base}  {}", truncate(cur_meta, meta_budget))
+                    } else {
+                        base
+                    }
+                }
+            } else {
+                format!("  {}/{}{suffix}", ranked.len(), items.len())
+            };
             let q_budget = total_cols.saturating_sub(3 + counts.len()).max(1);
             let q_shown = tail_cols(&query, q_budget);
             queue!(
@@ -404,7 +534,8 @@ pub fn interactive_stream(
                 queue!(tty, Print("\r\n"), MoveToColumn(0))?;
                 let mut used_cols = 0usize;
                 if let Some(&i) = ranked.get(top + row) {
-                    let text = truncate(&items[i], list_width);
+                    let (val, _) = split_meta(&items[i], meta);
+                    let text = truncate(val, list_width);
                     let hits = match_positions(&text, &query);
                     let selected = top + row == sel;
                     queue!(tty, Print(if selected { "▌" } else { " " }))?;
@@ -466,7 +597,7 @@ pub fn interactive_stream(
                 }
             }
             if got_more {
-                ranked = rank(&items, &query);
+                ranked = rank_scoped(&items, &query, meta, scope, cwd);
                 dirty = true;
             }
             if !event::poll(Duration::from_millis(30))? {
@@ -480,22 +611,29 @@ pub fn interactive_stream(
         match action(key) {
             Action::Type(c) => {
                 query.push(c);
-                ranked = rank(&items, &query);
+                ranked = rank_scoped(&items, &query, meta, scope, cwd);
                 (sel, top) = (0, 0);
                 dirty = true;
             }
             Action::Backspace => {
                 query.pop();
-                ranked = rank(&items, &query);
+                ranked = rank_scoped(&items, &query, meta, scope, cwd);
                 (sel, top) = (0, 0);
                 dirty = true;
             }
             Action::ClearQuery => {
                 query.clear();
-                ranked = rank(&items, &query);
+                ranked = rank_scoped(&items, &query, meta, scope, cwd);
                 (sel, top) = (0, 0);
                 dirty = true;
             }
+            Action::ToggleScope if meta => {
+                scope = scope.next(cwd.is_some());
+                ranked = rank_scoped(&items, &query, meta, scope, cwd);
+                (sel, top) = (0, 0);
+                dirty = true;
+            }
+            Action::ToggleScope => {}
             Action::Up => {
                 sel = sel.saturating_sub(1);
                 dirty = true;
@@ -512,7 +650,11 @@ pub fn interactive_stream(
                 sel = (sel + list_rows).min(ranked.len().saturating_sub(1));
                 dirty = true;
             }
-            Action::Accept => break ranked.get(sel).map(|&i| items[i].clone()),
+            Action::Accept => {
+                break ranked
+                    .get(sel)
+                    .map(|&i| split_meta(&items[i], meta).0.to_string());
+            }
             Action::Cancel => break None,
             Action::None => {}
         }
@@ -547,6 +689,12 @@ pub struct PickArgs {
     /// Shell command to preview the highlighted item (`{}` is replaced with the quoted item)
     #[arg(long)]
     pub preview: Option<String>,
+    /// Split `value<TAB>metadata` rows, show metadata in the header, and allow Ctrl-R scope toggle
+    #[arg(long)]
+    pub meta: bool,
+    /// Directory for the `here` scope when `--meta` is enabled
+    #[arg(long)]
+    pub cwd: Option<String>,
 }
 
 pub fn run(args: PickArgs) -> Result<()> {
@@ -556,6 +704,8 @@ pub fn run(args: PickArgs) -> Result<()> {
         height,
         limit,
         preview,
+        meta,
+        cwd,
     } = args;
     if let Some(q) = filter {
         let items: Vec<String> = io::stdin()
@@ -567,11 +717,11 @@ pub fn run(args: PickArgs) -> Result<()> {
             .filter(|l| !l.is_empty())
             .collect();
         let mut out = io::stdout().lock();
-        for i in rank(&items, &q)
+        for i in rank_scoped(&items, &q, meta, Scope::All, cwd.as_deref())
             .into_iter()
             .take(if limit == 0 { usize::MAX } else { limit })
         {
-            writeln!(out, "{}", items[i])?;
+            writeln!(out, "{}", split_meta(&items[i], meta).0)?;
         }
         return Ok(());
     }
@@ -583,11 +733,13 @@ pub fn run(args: PickArgs) -> Result<()> {
             }
         }
     });
-    match interactive_stream(
+    match interactive_stream_with_meta(
         rx,
         query.as_deref().unwrap_or(""),
         height,
         preview.as_deref(),
+        meta,
+        cwd.as_deref(),
     )? {
         Some(choice) => {
             println!("{choice}");
@@ -603,6 +755,24 @@ mod tests {
 
     fn items(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn meta_scope_filters_here_and_ok() {
+        let list = items(&[
+            "cargo test\tfail:1  120ms  /proj/a",
+            "cargo build\tok  50ms  /proj/a",
+            "ls -la\tok  5ms  /proj/b",
+        ]);
+        assert_eq!(
+            rank_scoped(&list, "", true, Scope::Here, Some("/proj/a")),
+            vec![0, 1]
+        );
+        assert_eq!(
+            rank_scoped(&list, "", true, Scope::Ok, Some("/proj/a")),
+            vec![1, 2]
+        );
+        assert_eq!(split_meta(&list[0], true).0, "cargo test");
     }
 
     #[test]

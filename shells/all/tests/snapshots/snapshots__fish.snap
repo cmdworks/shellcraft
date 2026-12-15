@@ -173,10 +173,16 @@ if command -q shellcraft
     and commandline -i -- $sel
     commandline -f repaint
   end
+  function _sc_task_widget
+    set -l sel (command shellcraft tasks)
+    and commandline -i -- $sel
+    commandline -f repaint
+  end
   bind \ct _sc_file_widget
   bind \ec _sc_cd_widget
   bind ç _sc_cd_widget  # Option+C in macOS Terminal
   bind \es _sc_snip_widget
+  bind \et _sc_task_widget
 end
 
 # --- user keys ---

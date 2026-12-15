@@ -1,8 +1,10 @@
 //! The plugins that ship inside the binary. They use the same `Plugin` interface as plugins
 //! installed from a repository; this crate is only the list.
 
+mod cloud;
 mod kube;
 
+use cloud::{Aws, Container, Terraform};
 use kube::Kube;
 use shellcraft_bundled_git::Git;
 use shellcraft_bundled_versions::Versions;
@@ -10,7 +12,7 @@ use shellcraft_plugin::Plugin;
 
 pub use shellcraft_bundled_versions::{refresh as refresh_versions, TTL_SECS as VERSIONS_TTL_SECS};
 
-static BUNDLED: &[&dyn Plugin] = &[&Git, &Versions, &Kube];
+static BUNDLED: &[&dyn Plugin] = &[&Git, &Versions, &Kube, &Terraform, &Container, &Aws];
 
 /// All bundled plugins.
 pub fn bundled() -> &'static [&'static dyn Plugin] {

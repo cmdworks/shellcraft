@@ -499,12 +499,13 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
     assert!(text(&e.run(&["hist", "stats", "--slow"]).stdout).contains("4200ms"));
     assert!(text(&e.run(&["hist", "stats", "--failed"]).stdout).contains("cargo test"));
 
-    // `[env_loader] auto = true` + `[safety] confirm_dangerous = true` + custom patterns syntax checks
+    // `[env_loader] auto = true` + `[safety] confirm_dangerous = true` + `warn_secrets = true`
+    // + `[prompt] transient = true` + `shell_integration = true` syntax checks across shells
     std::fs::write(
         e.cfg(),
-        "[env_loader]\nauto = true\n[safety]\nconfirm_dangerous = true\npatterns = [\"kubectl delete\"]\nsandbox_segments = true\n",
+        "[prompt]\ntransient = true\nshell_integration = true\nsegments = [\"git\", \"terraform\", \"aws\", \"container\"]\n[env_loader]\nauto = true\n[safety]\nconfirm_dangerous = true\nwarn_secrets = true\npatterns = [\"kubectl delete\"]\nsandbox_segments = true\n",
     )
-    .expect("write env_loader config");
+    .expect("write full feature config");
     for (sh, ext) in [
         ("zsh", "init.zsh"),
         ("bash", "init.bash"),
@@ -519,8 +520,16 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
             "{sh} missing custom safety pattern"
         );
         assert!(
-            body.contains("_sc_snip_widget"),
-            "{sh} missing Alt-S snippet widget"
+            body.contains("133;A") && body.contains("133;C"),
+            "{sh} missing OSC 133 markers"
+        );
+        assert!(
+            body.contains("possible secret in command"),
+            "{sh} missing warn_secrets guard"
+        );
+        assert!(
+            body.contains("_sc_snip_widget") && body.contains("_sc_task_widget"),
+            "{sh} missing Alt-S/Alt-T widgets"
         );
         if Command::new(sh).arg("--version").output().is_ok() {
             assert!(
@@ -529,8 +538,72 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
                     .status()
                     .expect("syntax check")
                     .success(),
-                "{sh} -n failed on env_loader + safety script"
+                "{sh} -n failed on full feature script"
             );
         }
+    }
+
+    // `PATH_ADD` in `.shellenv`
+    let bin_dir = proj.join("bin");
+    std::fs::create_dir_all(&bin_dir).expect("mkdir bin");
+    std::fs::write(&shellenv, "PATH_ADD=bin\nAPP_MODE=dev\n").expect("write PATH_ADD");
+    assert!(e
+        .run(&["env", "allow", &shellenv.display().to_string()])
+        .status
+        .success());
+    let path_out = text(
+        &e.run(&[
+            "env",
+            "export",
+            "--shell",
+            "zsh",
+            &proj.display().to_string(),
+        ])
+        .stdout,
+    );
+    assert!(
+        path_out.contains("export PATH=") && path_out.contains("/proj/bin"),
+        "expected PATH_ADD export:\n{path_out}"
+    );
+
+    // `shellcraft tasks --list`
+    std::fs::write(
+        proj.join("package.json"),
+        "{\"scripts\":{\"dev\":\"vite\",\"build\":\"tsc\"}}\n",
+    )
+    .expect("write package.json");
+    let tasks_out = Command::new(env!("CARGO_BIN_EXE_shellcraft"))
+        .args(["tasks", "--list"])
+        .current_dir(&proj)
+        .output()
+        .expect("tasks");
+    assert!(tasks_out.status.success());
+    let tasks_txt = text(&tasks_out.stdout);
+    assert!(
+        tasks_txt.contains("npm run dev") && tasks_txt.contains("npm run build"),
+        "tasks:\n{tasks_txt}"
+    );
+
+    // `shellcraft sandbox` on macOS
+    #[cfg(target_os = "macos")]
+    {
+        let sb_ok = e.run(&["sandbox", "--", "/bin/echo", "inside-sandbox"]);
+        assert!(sb_ok.status.success());
+        assert_eq!(text(&sb_ok.stdout).trim(), "inside-sandbox");
+
+        let ssh_dir = e.dir.join(".ssh");
+        std::fs::create_dir_all(&ssh_dir).expect("mkdir .ssh");
+        let secret_file = ssh_dir.join("id_test");
+        std::fs::write(&secret_file, "SECRET").expect("write ssh");
+        let sb_deny = e.run(&[
+            "sandbox",
+            "--",
+            "/bin/cat",
+            &secret_file.display().to_string(),
+        ]);
+        assert!(
+            !sb_deny.status.success(),
+            "sandbox must deny reading ~/.ssh"
+        );
     }
 }

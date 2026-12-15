@@ -3,6 +3,9 @@ if command -q shellcraft
   function _sc_hist_post --on-event fish_postexec
     set -l ec $status
     set -g _sc_ec $ec
+{%- if prompt.shell_integration %}
+    printf '\e]133;D;%d\a' $ec
+{%- endif %}
 {%- if notify.min_duration_ms > 0 %}
     if test "$CMD_DURATION" -ge {{ notify.min_duration_ms }}
       printf '\e]9;shellcraft: %s finished (exit %d, %ds)\a' (string sub -l 40 -- $argv[1]) $ec (math --scale 0 "$CMD_DURATION / 1000")
@@ -30,6 +33,12 @@ if command -q shellcraft
     set -g _sc_last_ms $CMD_DURATION
   end
   function fish_prompt
+{%- if prompt.transient %}
+    if test "$_sc_transient" = "1"
+      printf '\e[%sm%s\e[0m ' {{ pal.ok|q }} {{ prompt.symbol|q }}
+      return
+    end
+{%- endif %}
     if test "$_sc_pwd" = "$PWD"; and test -n "$_sc_left"
       printf '%s' "$_sc_left"
     else
@@ -136,6 +145,12 @@ if command -q shellcraft
   end
   function fish_prompt
     set -l st $status
+{%- if prompt.transient %}
+    if test "$_sc_transient" = "1"
+      printf '\e[%sm%s\e[0m ' {{ pal.ok|q }} {{ prompt.symbol|q }}
+      return
+    end
+{%- endif %}
     _sc_p_build $st $CMD_DURATION
     set -l segs ""
     test "$_sc_segs_pwd" = "$PWD"; and set segs $_sc_segs
@@ -166,9 +181,17 @@ if command -q shellcraft
     command rm -f $_sc_segs_file $_sc_segs_file.tmp
   end
 {%- endif %}
+{%- if prompt.shell_integration %}
+  function _sc_osc_prompt --on-event fish_prompt
+    printf '\e]7;file://%s%s\a\e]133;A\a' (prompt_hostname) "$PWD"
+  end
+  function _sc_osc_preexec --on-event fish_preexec
+    printf '\e]133;C\a'
+  end
+{%- endif %}
 {%- if not atuin %}
     function _sc_hist_widget
-      set -l sel (command shellcraft hist search | command shellcraft pick --query (commandline))
+      set -l sel (command shellcraft hist search --with-meta | command shellcraft pick --meta --cwd "$PWD" --query (commandline))
       and commandline -r -- $sel
       commandline -f repaint
     end
@@ -189,33 +212,56 @@ if command -q shellcraft
     and commandline -i -- $sel
     commandline -f repaint
   end
+  function _sc_task_widget
+    set -l sel (command shellcraft tasks)
+    and commandline -i -- $sel
+    commandline -f repaint
+  end
   bind \ct _sc_file_widget
   bind \ec _sc_cd_widget
   bind ç _sc_cd_widget  # Option+C in macOS Terminal
   bind \es _sc_snip_widget
-{%- if safety.confirm_dangerous %}
+  bind \et _sc_task_widget
+{%- if safety.confirm_dangerous or safety.warn_secrets or prompt.transient %}
   function _sc_safe_accept
     set -l b (commandline)
     set -l hit 0
+    set -l msg ""
+{%- if safety.confirm_dangerous %}
     if string match -q '*rm -rf /*' -- "$b"; or string match -q '*rm -fr /*' -- "$b"; or string match -q '*rm -rf ~*' -- "$b"; or string match -q -r 'rm -rf \*' -- "$b"; or string match -q '*chmod -R 777 /*' -- "$b"; or string match -q '*dd *of=/dev/*' -- "$b"
-      set hit 1
+      set hit 1; set msg "shellcraft safety: dangerous command — press y to run: "
     else if string match -q '*git push*' -- "$b"; and begin; string match -q '* --force*' -- "$b"; or string match -q '* -f *' -- "$b"; or string match -q '* -f' -- "$b"; end; and begin; string match -q '* main*' -- "$b"; or string match -q '* master*' -- "$b"; end
-      set hit 1
+      set hit 1; set msg "shellcraft safety: dangerous command — press y to run: "
     else if begin; string match -q '*curl *' -- "$b"; or string match -q '*wget *' -- "$b"; end; and begin; string match -q '*| sh*' -- "$b"; or string match -q '*| bash*' -- "$b"; or string match -q '*| zsh*' -- "$b"; end
-      set hit 1
+      set hit 1; set msg "shellcraft safety: dangerous command — press y to run: "
     end
 {%- for pat in safety.patterns %}{%- if pat %}
-    string match -q -- '*'{{ pat|q }}'*' "$b"; and set hit 1
+    string match -q -- '*'{{ pat|q }}'*' "$b"; and begin; set hit 1; set msg "shellcraft safety: matched custom rule — press y to run: "; end
 {%- endif %}{%- endfor %}
+{%- endif %}
+{%- if safety.warn_secrets %}
+    if test "$hit" -eq 0; and string match -q -r '(ghp_|github_pat_|glpat-|sk-ant-|sk-proj-|xoxb-|xoxp-|-----BEGIN |AKIA[A-Z0-9]{16}|Authorization: (Bearer|Basic) )' -- "$b"
+      set hit 1; set msg "shellcraft safety: possible secret in command — press y to run: "
+    end
+{%- endif %}
     if test "$hit" -eq 1
-      read -n 1 -P "shellcraft safety: dangerous command — press y to run: " ans
+      read -n 1 -P "$msg" ans
       if not string match -qi y -- "$ans"
         commandline -f repaint
         return
       end
     end
+{%- if prompt.transient %}
+    set -g _sc_transient 1
+    commandline -f repaint
+{%- endif %}
     commandline -f execute
   end
+{%- if prompt.transient %}
+  function _sc_transient_clear --on-event fish_postexec
+    set -g _sc_transient 0
+  end
+{%- endif %}
   bind \r _sc_safe_accept
   bind \n _sc_safe_accept
 {%- endif %}

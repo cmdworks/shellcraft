@@ -1,0 +1,297 @@
+//! `shellcraft tasks`: zero-subprocess project task discovery (`package.json`, `Makefile`,
+//! `justfile`, `Cargo.toml`) with fuzzy picker and optional `--run`.
+
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use anyhow::{bail, Result};
+use clap::Args;
+
+#[derive(Args)]
+pub struct TasksArgs {
+    /// Print all detected tasks without opening the picker
+    #[arg(long)]
+    pub list: bool,
+    /// Execute the chosen task instead of printing its command
+    #[arg(long)]
+    pub run: bool,
+    /// Initial filter query for the picker
+    #[arg(long)]
+    pub query: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Task {
+    pub source: &'static str,
+    pub name: String,
+    pub command: String,
+}
+
+/// Detect project tasks in `dir` without spawning any subprocesses.
+pub fn discover(dir: &Path) -> Vec<Task> {
+    let mut out = Vec::new();
+    if let Ok(text) = fs::read_to_string(dir.join("package.json")) {
+        let runner = if dir.join("pnpm-lock.yaml").is_file() {
+            "pnpm run"
+        } else if dir.join("yarn.lock").is_file() {
+            "yarn"
+        } else if dir.join("bun.lockb").is_file() || dir.join("bun.lock").is_file() {
+            "bun run"
+        } else {
+            "npm run"
+        };
+        for name in parse_package_json_scripts(&text) {
+            out.push(Task {
+                source: "npm",
+                command: format!("{runner} {name}"),
+                name,
+            });
+        }
+    }
+    for mf in ["Makefile", "makefile", "GNUmakefile"] {
+        if let Ok(text) = fs::read_to_string(dir.join(mf)) {
+            for target in parse_makefile(&text) {
+                out.push(Task {
+                    source: "make",
+                    command: format!("make {target}"),
+                    name: target,
+                });
+            }
+            break;
+        }
+    }
+    for jf in ["justfile", "Justfile", ".justfile"] {
+        if let Ok(text) = fs::read_to_string(dir.join(jf)) {
+            for recipe in parse_justfile(&text) {
+                out.push(Task {
+                    source: "just",
+                    command: format!("just {recipe}"),
+                    name: recipe,
+                });
+            }
+            break;
+        }
+    }
+    if dir.join("Cargo.toml").is_file() {
+        for (name, cmd) in [
+            ("build", "cargo build"),
+            ("test", "cargo test"),
+            ("run", "cargo run"),
+            ("clippy", "cargo clippy"),
+        ] {
+            out.push(Task {
+                source: "cargo",
+                name: name.to_string(),
+                command: cmd.to_string(),
+            });
+        }
+    }
+    out
+}
+
+/// Lightweight parser for top-level `"scripts": { "name": "..." }` in `package.json`.
+pub fn parse_package_json_scripts(text: &str) -> Vec<String> {
+    let Some(pos) = text.find("\"scripts\"") else {
+        return Vec::new();
+    };
+    let rest = &text[pos + "\"scripts\"".len()..];
+    let Some(open) = rest.find('{') else {
+        return Vec::new();
+    };
+    let mut body = &rest[open + 1..];
+    let mut depth = 1usize;
+    let mut end = body.len();
+    let mut in_str = false;
+    let mut escaped = false;
+    for (idx, ch) in body.char_indices() {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = idx;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    body = &body[..end];
+    let mut names = Vec::new();
+    let chars: Vec<char> = body.chars().collect();
+    let mut i = 0;
+    let mut expecting_key = true;
+    while i < chars.len() {
+        while i < chars.len() && (chars[i].is_whitespace() || chars[i] == ',') {
+            if chars[i] == ',' {
+                expecting_key = true;
+            }
+            i += 1;
+        }
+        if i >= chars.len() {
+            break;
+        }
+        if chars[i] == '"' {
+            i += 1;
+            let mut s = String::new();
+            while i < chars.len() && chars[i] != '"' {
+                if chars[i] == '\\' && i + 1 < chars.len() {
+                    i += 1;
+                }
+                s.push(chars[i]);
+                i += 1;
+            }
+            if i < chars.len() {
+                i += 1;
+            }
+            while i < chars.len() && chars[i].is_whitespace() {
+                i += 1;
+            }
+            if expecting_key && i < chars.len() && chars[i] == ':' {
+                if !s.is_empty() {
+                    names.push(s);
+                }
+                expecting_key = false;
+                i += 1;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    names
+}
+
+/// Extract public targets (`target:`) from a Makefile.
+pub fn parse_makefile(text: &str) -> Vec<String> {
+    let mut targets = Vec::new();
+    for line in text.lines() {
+        if line.starts_with([' ', '\t', '#', '.']) || line.is_empty() {
+            continue;
+        }
+        let Some((lhs, rhs)) = line.split_once(':') else {
+            continue;
+        };
+        if rhs.starts_with('=') || lhs.contains(['=', '$', '%', '/']) {
+            continue;
+        }
+        for tok in lhs.split_whitespace() {
+            if !tok.starts_with(['.', '_'])
+                && tok
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                && !targets.iter().any(|t| t == tok)
+            {
+                targets.push(tok.to_string());
+            }
+        }
+    }
+    targets
+}
+
+/// Extract public recipe names from a justfile.
+pub fn parse_justfile(text: &str) -> Vec<String> {
+    let mut recipes = Vec::new();
+    for line in text.lines() {
+        if line.starts_with([' ', '\t', '#', '@', '[']) || line.is_empty() {
+            continue;
+        }
+        let Some((lhs, rhs)) = line.split_once(':') else {
+            continue;
+        };
+        if rhs.starts_with('=') {
+            continue;
+        }
+        let Some(name) = lhs.split_whitespace().next() else {
+            continue;
+        };
+        if !name.starts_with('_')
+            && !matches!(name, "set" | "alias" | "export" | "import" | "mod")
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+            && !recipes.iter().any(|r| r == name)
+        {
+            recipes.push(name.to_string());
+        }
+    }
+    recipes
+}
+
+pub fn run(args: TasksArgs) -> Result<()> {
+    let cwd = std::env::current_dir()?;
+    let tasks = discover(&cwd);
+    if tasks.is_empty() {
+        bail!(
+            "no tasks found in {} (checked package.json, Makefile, justfile, Cargo.toml)",
+            cwd.display()
+        );
+    }
+    if args.list {
+        for t in &tasks {
+            println!("{:<6}  {:<18}  {}", t.source, t.name, t.command);
+        }
+        return Ok(());
+    }
+    let items: Vec<String> = tasks
+        .iter()
+        .map(|t| format!("{}  [{}]\t{}", t.command, t.source, t.name))
+        .collect();
+    let Some(chosen) =
+        shellcraft_picker::interactive(&items, args.query.as_deref().unwrap_or(""), 12)?
+    else {
+        bail!("cancelled");
+    };
+    let label = chosen.split_once('\t').map_or(chosen.as_str(), |(l, _)| l);
+    let cmd = label.rsplit_once("  [").map_or(label, |(c, _)| c).trim();
+    if args.run {
+        #[cfg(windows)]
+        let status = Command::new("cmd").args(["/C", cmd]).status()?;
+        #[cfg(not(windows))]
+        let status = Command::new("sh").args(["-c", cmd]).status()?;
+        if !status.success() {
+            std::process::exit(status.code().unwrap_or(1));
+        }
+    } else {
+        println!("{cmd}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_package_json_makefile_and_justfile() {
+        let pkg = r#"{
+  "name": "demo",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "test": "vitest"
+  }
+}"#;
+        assert_eq!(
+            parse_package_json_scripts(pkg),
+            vec!["dev", "build", "test"]
+        );
+
+        let mk = ".PHONY: all clean\nCC := gcc\nall: build\nbuild:\n\techo hi\n_internal:\n\ttrue\nclean:\n\trm -rf dist\n";
+        assert_eq!(parse_makefile(mk), vec!["all", "build", "clean"]);
+
+        let jf = "set shell := [\"sh\", \"-cu\"]\n\n# run tests\ntest *args:\n  cargo test {{args}}\n_helper:\n  echo ok\nfmt:\n  cargo fmt\n";
+        assert_eq!(parse_justfile(jf), vec!["test", "fmt"]);
+    }
+}

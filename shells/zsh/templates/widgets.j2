@@ -2,7 +2,7 @@
 if command -v shellcraft >/dev/null; then
 {% if not atuin %}  _sc_hist_widget() {
     local sel
-    sel=$(command shellcraft hist search | command shellcraft pick --query "$LBUFFER") || { zle reset-prompt; return 0 }
+    sel=$(command shellcraft hist search --with-meta | command shellcraft pick --meta --cwd "$PWD" --query "$LBUFFER") || { zle reset-prompt; return 0 }
     LBUFFER=$sel
     zle reset-prompt
   }
@@ -25,32 +25,51 @@ if command -v shellcraft >/dev/null; then
     LBUFFER+="$sel"
     zle reset-prompt
   }
-  zle -N _sc_file_widget; zle -N _sc_cd_widget; zle -N _sc_snip_widget
+  _sc_task_widget() {
+    local sel
+    sel=$(command shellcraft tasks) || { zle reset-prompt; return 0 }
+    LBUFFER+="$sel"
+    zle reset-prompt
+  }
+  zle -N _sc_file_widget; zle -N _sc_cd_widget; zle -N _sc_snip_widget; zle -N _sc_task_widget
   bindkey '^T' _sc_file_widget
   bindkey '\ec' _sc_cd_widget
   bindkey 'ç' _sc_cd_widget  # Option+C in macOS Terminal
   bindkey '\es' _sc_snip_widget
+  bindkey '\et' _sc_task_widget
 fi
-{%- if safety.confirm_dangerous %}
-{% raw %}# --- safety guard: ask before running high-blast-radius commands ---
+{%- if safety.confirm_dangerous or safety.warn_secrets or prompt.transient %}
+# --- accept-line hooks (safety guard, secret-leak warning, transient prompt) ---
 _sc_safe_accept() {
-  local b="$BUFFER" hit=0
-  if [[ $b == *'rm -rf /'* || $b == *'rm -fr /'* || $b == *'rm -rf ~'* || $b == *'rm -rf *'* \
+  local b="$BUFFER" hit=0 msg=""
+{%- if safety.confirm_dangerous %}
+{% raw %}  if [[ $b == *'rm -rf /'* || $b == *'rm -fr /'* || $b == *'rm -rf ~'* || $b == *'rm -rf *'* \
      || $b == *'chmod -R 777 /'* || $b == *'dd '*'of=/dev/'* \
      || ( $b == *'git push'* && ( $b == *' --force'* || $b == *' -f '* || $b == *' -f' ) && ( $b == *' main'* || $b == *' master'* ) ) \
      || ( ( $b == *'curl '* || $b == *'wget '* ) && ( $b == *'| sh'* || $b == *'| bash'* || $b == *'| zsh'* ) ) ]]; then
-    hit=1
+    hit=1; msg="shellcraft safety: dangerous command — press y to run, any other key to cancel"
   fi{% endraw %}
 {%- for pat in safety.patterns %}{%- if pat %}
-  [[ $b == *{{ pat|q }}* ]] && hit=1
+  [[ $b == *{{ pat|q }}* ]] && { hit=1; msg="shellcraft safety: matched custom rule — press y to run, any other key to cancel"; }
 {%- endif %}{%- endfor %}
+{%- endif %}
+{%- if safety.warn_secrets %}
+{% raw %}  if (( !hit )) && [[ $b == *'ghp_'* || $b == *'github_pat_'* || $b == *'glpat-'* || $b == *'sk-ant-'* || $b == *'sk-proj-'* || $b == *'xoxb-'* || $b == *'xoxp-'* || $b == *'-----BEGIN '* || $b == *'AKIA'[A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9]* || $b == *'Authorization: Bearer '* || $b == *'Authorization: Basic '* ]]; then
+    hit=1; msg="shellcraft safety: possible secret in command — press y to run, any other key to cancel"
+  fi{% endraw %}
+{%- endif %}
 {% raw %}  if (( hit )); then
     local ans=""
-    zle -M "shellcraft safety: dangerous command — press y to run, any other key to cancel"
+    zle -M "$msg"
     read -k 1 ans
     [[ $ans == [yY] ]] || { zle -M "cancelled"; return 0; }
-  fi
+  fi{% endraw %}
+{%- if prompt.transient %}
+  PROMPT=$'%{\e[{{ pal.ok }}m%}'{{ prompt.symbol|q }}$'%{\e[0m%} '
+  RPROMPT=""
+  zle reset-prompt
+{%- endif %}
   zle .accept-line
 }
 zle -N accept-line _sc_safe_accept
-{% endraw %}{%- endif %}
+{%- endif %}

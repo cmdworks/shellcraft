@@ -90,6 +90,10 @@ pub struct PromptSection {
     pub min_duration_ms: u64,
     /// Plugin segments shown after the directory, in order (`shellcraft plugin list`).
     pub segments: Vec<String>,
+    /// Collapse previous prompts down to just `symbol` after pressing Enter (zsh, fish).
+    pub transient: bool,
+    /// Emit OSC 133 prompt/command markers and OSC 7 CWD reporting for modern terminals.
+    pub shell_integration: bool,
 }
 
 impl Default for PromptSection {
@@ -99,6 +103,8 @@ impl Default for PromptSection {
             symbol: "\u{276f}".to_string(),
             min_duration_ms: 2000,
             segments: vec!["git".to_string(), "versions".to_string()],
+            transient: false,
+            shell_integration: false,
         }
     }
 }
@@ -227,6 +233,8 @@ impl Default for CompletionSection {
 pub struct SafetySection {
     /// Ask for confirmation before running high-blast-radius commands (`rm -rf /`, `curl | sh`, ...).
     pub confirm_dangerous: bool,
+    /// Warn and ask before executing commands containing raw API tokens or private keys.
+    pub warn_secrets: bool,
     /// Extra command substrings to confirm when `confirm_dangerous = true` (e.g. `kubectl delete`).
     pub patterns: Vec<String>,
     /// Run external prompt segment processes under OS-native read-only sandboxing (`sandbox-exec`

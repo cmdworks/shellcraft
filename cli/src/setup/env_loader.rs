@@ -293,10 +293,15 @@ fn unquote_value(raw: &str) -> String {
     v.to_string()
 }
 
-/// Parse `.shellenv` / `.env` text into `(key, value)` pairs, skipping comments, invalid
-/// identifiers, and dangerous loader/shell variables.
+#[cfg(test)]
 pub fn parse_dotenv(text: &str) -> Vec<(String, String)> {
+    parse_dotenv_full(text).0
+}
+
+/// Like [`parse_dotenv`], also returning any declarative `PATH_ADD=dir1:dir2` entries.
+pub fn parse_dotenv_full(text: &str) -> (Vec<(String, String)>, Vec<String>) {
     let mut pairs = Vec::new();
+    let mut path_adds = Vec::new();
     for line in text.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -310,12 +315,51 @@ pub fn parse_dotenv(text: &str) -> Vec<(String, String)> {
             continue;
         };
         let key = raw_key.trim();
+        if key == "PATH_ADD" {
+            let val = unquote_value(raw_val);
+            let sep = if cfg!(windows) { ';' } else { ':' };
+            for part in val.split(sep).map(str::trim).filter(|s| !s.is_empty()) {
+                path_adds.push(part.to_string());
+            }
+            continue;
+        }
         if !valid_key(key) || BLOCKED_KEYS.iter().any(|b| b.eq_ignore_ascii_case(key)) {
             continue;
         }
         pairs.push((key.to_string(), unquote_value(raw_val)));
     }
-    pairs
+    (pairs, path_adds)
+}
+
+/// Resolve `PATH_ADD` entries relative to `base_dir` and prepend them to `current_path`.
+fn build_added_path(base_dir: &Path, adds: &[String], current_path: &str) -> Option<String> {
+    let sep = if cfg!(windows) { ';' } else { ':' };
+    let mut prefix: Vec<String> = Vec::new();
+    for raw in adds {
+        let p = Path::new(raw);
+        let full = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            base_dir.join(p)
+        };
+        let s = fs::canonicalize(&full)
+            .unwrap_or(full)
+            .to_string_lossy()
+            .into_owned();
+        if !prefix.contains(&s) {
+            prefix.push(s);
+        }
+    }
+    if prefix.is_empty() {
+        return None;
+    }
+    let mut parts = prefix;
+    for existing in current_path.split(sep).filter(|s| !s.is_empty()) {
+        if !parts.iter().any(|p| p == existing) {
+            parts.push(existing.to_string());
+        }
+    }
+    Some(parts.join(&sep.to_string()))
 }
 
 fn format_export(shell: ShellKind, key: &str, value: &str) -> String {
@@ -474,7 +518,20 @@ pub fn run(config_path: &Path, cmd: EnvCmd) -> Result<()> {
             match allowlist.get(&canon_str) {
                 Some(saved) if saved == &hash => {
                     let text = String::from_utf8_lossy(&bytes);
-                    let pairs = parse_dotenv(&text);
+                    let (mut pairs, path_adds) = parse_dotenv_full(&text);
+                    if !path_adds.is_empty() {
+                        let base_dir = canon.parent().unwrap_or(Path::new("."));
+                        let baseline_path = prev_diff
+                            .get("PATH")
+                            .and_then(|o| o.clone())
+                            .or_else(|| std::env::var("PATH").ok())
+                            .unwrap_or_default();
+                        if let Some(next_path) =
+                            build_added_path(base_dir, &path_adds, &baseline_path)
+                        {
+                            pairs.push(("PATH".to_string(), next_path));
+                        }
+                    }
                     let new_keys: BTreeSet<String> = pairs.iter().map(|(k, _)| k.clone()).collect();
                     if !prev_file.is_empty() {
                         emit_unload(kind, &prev_diff, &new_keys, false);
