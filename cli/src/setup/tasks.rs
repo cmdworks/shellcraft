@@ -229,12 +229,27 @@ pub fn parse_justfile(text: &str) -> Vec<String> {
     recipes
 }
 
+/// Walk upward from `start` to find the nearest directory containing tasks.
+pub fn discover_upward(start: &Path) -> (std::path::PathBuf, Vec<Task>) {
+    let mut cur = start;
+    loop {
+        let found = discover(cur);
+        if !found.is_empty() {
+            return (cur.to_path_buf(), found);
+        }
+        match cur.parent() {
+            Some(p) => cur = p,
+            None => return (start.to_path_buf(), Vec::new()),
+        }
+    }
+}
+
 pub fn run(args: TasksArgs) -> Result<()> {
     let cwd = std::env::current_dir()?;
-    let tasks = discover(&cwd);
+    let (root, tasks) = discover_upward(&cwd);
     if tasks.is_empty() {
         bail!(
-            "no tasks found in {} (checked package.json, Makefile, justfile, Cargo.toml)",
+            "no tasks found in {} or parents (checked package.json, Makefile, justfile, Cargo.toml)",
             cwd.display()
         );
     }
@@ -244,22 +259,33 @@ pub fn run(args: TasksArgs) -> Result<()> {
         }
         return Ok(());
     }
-    let items: Vec<String> = tasks
-        .iter()
-        .map(|t| format!("{}  [{}]\t{}", t.command, t.source, t.name))
-        .collect();
-    let Some(chosen) =
-        shellcraft_picker::interactive(&items, args.query.as_deref().unwrap_or(""), 12)?
+    let (tx, rx) = std::sync::mpsc::channel();
+    for t in &tasks {
+        let _ = tx.send(format!("{}\t[{}] {}", t.command, t.source, t.name));
+    }
+    drop(tx);
+    let Some(cmd) = shellcraft_picker::interactive_stream_with_meta(
+        rx,
+        args.query.as_deref().unwrap_or(""),
+        12,
+        None,
+        true,
+        None,
+    )?
     else {
         bail!("cancelled");
     };
-    let label = chosen.split_once('\t').map_or(chosen.as_str(), |(l, _)| l);
-    let cmd = label.rsplit_once("  [").map_or(label, |(c, _)| c).trim();
     if args.run {
         #[cfg(windows)]
-        let status = Command::new("cmd").args(["/C", cmd]).status()?;
+        let status = Command::new("cmd")
+            .args(["/C", &cmd])
+            .current_dir(&root)
+            .status()?;
         #[cfg(not(windows))]
-        let status = Command::new("sh").args(["-c", cmd]).status()?;
+        let status = Command::new("sh")
+            .args(["-c", &cmd])
+            .current_dir(&root)
+            .status()?;
         if !status.success() {
             std::process::exit(status.code().unwrap_or(1));
         }

@@ -18,7 +18,8 @@ if command -v shellcraft >/dev/null; then
     local ec=$?
     _sc_ec=$ec _sc_ms=0
 {%- if prompt.shell_integration %}
-    printf '\e]133;D;%d\a\e]7;file://%s%s\a\e]133;A\a' "$ec" "${HOST:-localhost}" "$PWD"
+    [[ -n ${_sc_hist_cmd-} ]] && printf '\e]133;D;%d\a' "$ec"
+    printf '\e]7;file://%s%s\a\e]133;A\a' "${HOST:-localhost}" "${PWD// /%20}"
 {%- endif %}
     [[ -n ${_sc_hist_cmd-} ]] || return 0
     local -i ms=$(( (EPOCHREALTIME - _sc_hist_t0) * 1000 ))

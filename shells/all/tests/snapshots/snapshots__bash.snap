@@ -231,6 +231,7 @@ if command -v shellcraft >/dev/null; then
     READLINE_POINT=$((READLINE_POINT + ${#sel}))
   }
   _sc_sudo_widget() {
+    [ -z "$READLINE_LINE" ] && [ -n "${_sc_last_cmd-}" ] && READLINE_LINE=$_sc_last_cmd
     if [[ $READLINE_LINE == sudo\ * ]]; then
       READLINE_LINE=${READLINE_LINE#sudo }
     else
@@ -244,7 +245,7 @@ if command -v shellcraft >/dev/null; then
   bind -x '"\es": _sc_snip_widget'
   bind -x '"\et": _sc_task_widget'
   bind -x '"\eg": _sc_git_widget'
-  bind -x '"\e\e": _sc_sudo_widget'
+  bind -x '"\eu": _sc_sudo_widget'
 fi
 
 # --- user keys ---

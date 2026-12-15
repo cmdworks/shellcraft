@@ -53,9 +53,9 @@ if command -v shellcraft >/dev/null; then
   bindkey '\es' _sc_snip_widget
   bindkey '\et' _sc_task_widget
   bindkey '\eg' _sc_git_widget
-  bindkey '\e\e' _sc_sudo_widget
+  bindkey '\eu' _sc_sudo_widget
 fi
-{%- if safety.confirm_dangerous or safety.warn_secrets or prompt.transient %}
+{%- if safety.confirm_dangerous or safety.warn_secrets or (prompt.transient and prompt.builtin) %}
 # --- accept-line hooks (safety guard, secret-leak warning, transient prompt) ---
 _sc_safe_accept() {
   local b="$BUFFER" hit=0 msg=""
@@ -81,8 +81,8 @@ _sc_safe_accept() {
     read -k 1 ans
     [[ $ans == [yY] ]] || { zle -M "cancelled"; return 0; }
   fi{% endraw %}
-{%- if prompt.transient %}
-  PROMPT=$'%{\e[{{ pal.ok }}m%}'{{ prompt.symbol|q }}$'%{\e[0m%} '
+{%- if prompt.transient and prompt.builtin %}
+  PROMPT=$'%{\e[{{ pal.ok }}m%}'{{ prompt.symbol|replace('%', '%%')|q }}$'%{\e[0m%} '
   RPROMPT=""
   zle reset-prompt
 {%- endif %}

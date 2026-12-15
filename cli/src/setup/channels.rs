@@ -184,7 +184,7 @@ pub fn run_ssh(args: SshArgs) -> Result<()> {
         println!("ssh {host}");
         return Ok(());
     }
-    let status = Command::new("ssh").arg(host).status()?;
+    let status = Command::new("ssh").arg("--").arg(host).status()?;
     if !status.success() {
         std::process::exit(status.code().unwrap_or(1));
     }
@@ -234,11 +234,24 @@ pub fn run_git_pick(args: GitPickArgs) -> Result<()> {
     if !out.status.success() {
         bail!("not in a git repository");
     }
-    let items: Vec<String> = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(str::to_string)
-        .collect();
+    let mut items: Vec<String> = Vec::new();
+    for raw in String::from_utf8_lossy(&out.stdout).lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if matches!(args.kind, GitKind::Branches) {
+            if line.ends_with("/HEAD") {
+                continue;
+            }
+            let normalized = line.strip_prefix("origin/").unwrap_or(line);
+            if !items.iter().any(|x| x == normalized) {
+                items.push(normalized.to_string());
+            }
+        } else {
+            items.push(line.to_string());
+        }
+    }
     if items.is_empty() {
         bail!("no matching git entries found");
     }
@@ -397,9 +410,14 @@ fn pipe_to_cmd(cmd: &str, args: &[&str], data: &[u8]) -> bool {
 
 pub fn run_copy(args: CopyArgs) -> Result<()> {
     let bytes = if args.pwd {
-        std::env::current_dir()?
-            .to_string_lossy()
-            .into_owned()
+        std::env::var("PWD")
+            .ok()
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| {
+                std::env::current_dir()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            })
             .into_bytes()
     } else if let Some(path) = args.file {
         fs::read(&path).with_context(|| format!("reading {}", path.display()))?
@@ -427,6 +445,12 @@ pub fn run_copy(args: CopyArgs) -> Result<()> {
         if pipe_to_cmd("clip", &[], &bytes) {
             return Ok(());
         }
+    }
+    if bytes.len() > 74_994 {
+        bail!(
+            "OSC 52 clipboard payload too large ({} bytes; max 74994)",
+            bytes.len()
+        );
     }
     // OSC 52 fallback (works over SSH and in modern terminals like Ghostty/WezTerm/Kitty/iTerm2).
     let b64 = base64_encode(&bytes);

@@ -455,7 +455,7 @@ if command -v shellcraft >/dev/null; then
   bindkey '\es' _sc_snip_widget
   bindkey '\et' _sc_task_widget
   bindkey '\eg' _sc_git_widget
-  bindkey '\e\e' _sc_sudo_widget
+  bindkey '\eu' _sc_sudo_widget
 fi
 # --- user keys ---
 bindkey '^G' push-line

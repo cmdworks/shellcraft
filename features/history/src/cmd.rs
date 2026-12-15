@@ -336,8 +336,11 @@ pub fn run(cmd: HistCmd) -> Result<()> {
             }
             let mut out = String::new();
             let mut exported = 0usize;
+            let mut seen = std::collections::BTreeSet::new();
             for r in local.into_iter().rev() {
-                if crate::import::should_skip(&r.command) || r.command.contains(['\n', '\r', '\t'])
+                if crate::import::should_skip(&r.command)
+                    || r.command.contains(['\n', '\r', '\t'])
+                    || !seen.insert((r.when, r.command.clone()))
                 {
                     continue;
                 }

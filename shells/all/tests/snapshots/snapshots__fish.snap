@@ -200,7 +200,7 @@ if command -q shellcraft
   bind \es _sc_snip_widget
   bind \et _sc_task_widget
   bind \eg _sc_git_widget
-  bind \e\e _sc_sudo_widget
+  bind \eu _sc_sudo_widget
 end
 
 # --- user keys ---

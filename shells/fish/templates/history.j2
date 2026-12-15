@@ -183,7 +183,7 @@ if command -q shellcraft
 {%- endif %}
 {%- if prompt.shell_integration %}
   function _sc_osc_prompt --on-event fish_prompt
-    printf '\e]7;file://%s%s\a\e]133;A\a' (prompt_hostname) "$PWD"
+    printf '\e]7;file://%s%s\a\e]133;A\a' (prompt_hostname) (string replace -a ' ' '%20' -- "$PWD")
   end
   function _sc_osc_preexec --on-event fish_preexec
     printf '\e]133;C\a'
@@ -239,7 +239,7 @@ if command -q shellcraft
   bind \es _sc_snip_widget
   bind \et _sc_task_widget
   bind \eg _sc_git_widget
-  bind \e\e _sc_sudo_widget
+  bind \eu _sc_sudo_widget
 {%- if shell.alias_hints and aliases %}
   function _sc_alias_hint --on-event fish_preexec
     switch $argv[1]

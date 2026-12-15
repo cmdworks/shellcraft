@@ -21,7 +21,10 @@ def sh(*cmd, **kw):
 def setup(tmp: Path, shell: str):
     """Sandbox environment, fixtures, and the generated init script."""
     env = os.environ.copy()
+    userhome = tmp / "userhome"
+    userhome.mkdir(parents=True, exist_ok=True)
     env.update(
+        HOME=str(userhome),
         XDG_CONFIG_HOME=str(tmp / "config"), XDG_DATA_HOME=str(tmp / "data"), XDG_CACHE_HOME=str(tmp / "cache"),
         TERM="xterm-256color", SHELL={"zsh": "/bin/zsh", "bash": "/bin/bash"}.get(shell, "/bin/sh"),
         PATH=f"{REPO}/target/debug:{tmp}/fakebin:{env['PATH']}:/opt/homebrew/bin:/usr/local/bin:{Path.home()}/.cargo/bin", DOTNET_CLI_TELEMETRY_OPTOUT="1", POWERSHELL_TELEMETRY_OPTOUT="1",

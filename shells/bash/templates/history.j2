@@ -6,14 +6,14 @@ if command -v shellcraft >/dev/null; then
     {% raw %}PS0="${PS0-}\${_sc_z:0:\$(( _sc_t0 = \${EPOCHREALTIME/./} / 1000, 0 ))}"{% endraw %}
   fi
 {%- if prompt.shell_integration %}
-  PS0="${PS0-}\[\e]133;C\a\]"
+  PS0="${PS0-}"$'\e]133;C\a'
 {%- endif %}
   _sc_hist_hook() {
     local ec=$? line
     _sc_ec=$ec
     _sc_ms=0
 {%- if prompt.shell_integration %}
-    printf '\e]133;D;%d\a\e]7;file://%s%s\a\e]133;A\a' "$ec" "${HOSTNAME:-localhost}" "$PWD"
+    printf '\e]133;D;%d\a\e]7;file://%s%s\a\e]133;A\a' "$ec" "${HOSTNAME:-localhost}" "${PWD// /%20}"
 {%- endif %}
     if [ -n "${_sc_t0-}" ]; then
       _sc_ms=$(( ${EPOCHREALTIME/./} / 1000 - _sc_t0 ))
@@ -167,6 +167,7 @@ if command -v shellcraft >/dev/null; then
     READLINE_POINT=$((READLINE_POINT + {% raw %}${#sel}{% endraw %}))
   }
   _sc_sudo_widget() {
+    [ -z "$READLINE_LINE" ] && [ -n "${_sc_last_cmd-}" ] && READLINE_LINE=$_sc_last_cmd
     if [[ $READLINE_LINE == sudo\ * ]]; then
       READLINE_LINE=${READLINE_LINE#sudo }
     else
@@ -180,7 +181,7 @@ if command -v shellcraft >/dev/null; then
   bind -x '"\es": _sc_snip_widget'
   bind -x '"\et": _sc_task_widget'
   bind -x '"\eg": _sc_git_widget'
-  bind -x '"\e\e": _sc_sudo_widget'
+  bind -x '"\eu": _sc_sudo_widget'
 {%- if safety.confirm_dangerous or safety.warn_secrets %}
   _sc_safe_check() {
     local b="$READLINE_LINE" hit=0 msg=""

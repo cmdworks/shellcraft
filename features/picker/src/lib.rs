@@ -353,7 +353,7 @@ fn split_meta(item: &str, meta: bool) -> (&str, Option<&str>) {
     if !meta {
         return (item, None);
     }
-    match item.split_once('\t') {
+    match item.rsplit_once('\t') {
         Some((v, m)) => (v, Some(m)),
         None => (item, None),
     }
@@ -370,13 +370,20 @@ fn rank_scoped(
         if !meta || scope == Scope::All {
             return true;
         }
-        let Some((_, m)) = item.split_once('\t') else {
+        let Some((_, m)) = item.rsplit_once('\t') else {
             return false;
         };
+        let m = m.trim();
         match scope {
             Scope::All => true,
-            Scope::Here => cwd.is_some_and(|c| m.trim_end().ends_with(c)),
-            Scope::Ok => m.trim_start().starts_with("ok "),
+            Scope::Here => cwd.is_some_and(|c| {
+                let inner = m.strip_suffix(']').unwrap_or(m).trim_end();
+                inner == c
+                    || inner
+                        .strip_suffix(c)
+                        .is_some_and(|pre| pre.ends_with(' ') || pre.ends_with('\t'))
+            }),
+            Scope::Ok => m.starts_with("[exit 0 ") || m.starts_with("ok "),
         }
     };
     if query.trim().is_empty() {
@@ -760,9 +767,9 @@ mod tests {
     #[test]
     fn meta_scope_filters_here_and_ok() {
         let list = items(&[
-            "cargo test\tfail:1  120ms  /proj/a",
-            "cargo build\tok  50ms  /proj/a",
-            "ls -la\tok  5ms  /proj/b",
+            "cargo test\t[exit 1 · 120ms · /proj/a]",
+            "cargo build\t[exit 0 · 50ms · /proj/a]",
+            "ls -la\t[exit 0 · 5ms · /proj/b]",
         ]);
         assert_eq!(
             rank_scoped(&list, "", true, Scope::Here, Some("/proj/a")),
