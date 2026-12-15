@@ -62,7 +62,9 @@ pub fn run(config_path: &std::path::Path, args: PromptArgs) -> Result<()> {
         .unwrap_or_default();
     let input = Input {
         cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/")),
-        home: std::env::var_os("HOME").map(PathBuf::from),
+        home: std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from),
         status,
         duration_ms: duration,
         remote,

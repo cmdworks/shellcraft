@@ -14,7 +14,9 @@ fn find(rc: &str) -> Option<(usize, usize)> {
     let start = rc.find(MARK_BEGIN)?;
     let end_rel = rc[start..].find(MARK_END)?;
     let mut end = start + end_rel + MARK_END.len();
-    if rc[end..].starts_with('\n') {
+    if rc[end..].starts_with("\r\n") {
+        end += 2;
+    } else if rc[end..].starts_with('\n') {
         end += 1;
     }
     Some((start, end))
@@ -76,5 +78,11 @@ mod tests {
         let out = upsert(&rc, "new");
         assert!(out.starts_with("a\n\n# >>>") && out.ends_with("# <<< shellcraft <<<\nb\n"));
         assert_eq!(remove(&out).as_deref(), Some("a\nb\n"));
+    }
+
+    #[test]
+    fn remove_handles_crlf() {
+        let rc = format!("a\r\n{MARK_BEGIN}\r\nx\r\n{MARK_END}\r\nb\r\n");
+        assert_eq!(remove(&rc).as_deref(), Some("a\r\nb\r\n"));
     }
 }
