@@ -40,6 +40,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="sc-budget-") as tmp:
         env = os.environ.copy()
+        env.pop("SHELLCRAFT_CONFIG", None)
         env["HOME"] = tmp
         env["XDG_CONFIG_HOME"] = f"{tmp}/cfg"
         env["XDG_CACHE_HOME"] = f"{tmp}/cache"
