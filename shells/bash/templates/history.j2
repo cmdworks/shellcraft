@@ -1,24 +1,115 @@
 # --- history (recorded by shellcraft: Ctrl-R searches it) ---
 if command -v shellcraft >/dev/null; then
   _sc_hist_n=
+  _sc_ms=0
+  if (( BASH_VERSINFO[0] >= 5 )); then
+    {% raw %}PS0="${PS0-}\${_sc_z:0:\$(( _sc_t0 = \${EPOCHREALTIME/./} / 1000, 0 ))}"{% endraw %}
+  fi
   _sc_hist_hook() {
     local ec=$? line
     _sc_ec=$ec
+    _sc_ms=0
+    if [ -n "${_sc_t0-}" ]; then
+      _sc_ms=$(( ${EPOCHREALTIME/./} / 1000 - _sc_t0 ))
+      (( _sc_ms < 0 )) && _sc_ms=0
+      unset _sc_t0
+    fi
     line=$(HISTTIMEFORMAT= builtin history 1)
     if [[ $line =~ ^[[:space:]]*([0-9]+)[[:space:]]+(.*)$ ]] && [ "${BASH_REMATCH[1]}" != "$_sc_hist_n" ]; then
       _sc_hist_n=${BASH_REMATCH[1]}
-      ( command shellcraft hist add --exit "$ec" --cwd "$PWD" -- "${BASH_REMATCH[2]}" >/dev/null 2>&1 & )
+      ( command shellcraft hist add --exit "$ec" --duration "${_sc_ms:-0}" --cwd "$PWD" -- "${BASH_REMATCH[2]}" >/dev/null 2>&1 & )
 {%- if "post" in hook_events %}
-      ( command shellcraft hook post --exit "$ec" --cmd "${BASH_REMATCH[2]}" >/dev/null 2>&1 & )
+      ( command shellcraft hook post --exit "$ec" --duration "${_sc_ms:-0}" --cmd "${BASH_REMATCH[2]}" >/dev/null 2>&1 & )
 {%- endif %}
     fi
     return "$ec"
   }
   PROMPT_COMMAND="_sc_hist_hook${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
-{%- if prompt.builtin %}
-  # built-in prompt (shellcraft prompt), rebuilt before each prompt
+{%- if prompt.builtin and layout_custom %}
+  # built-in prompt, theme layout: rendered by `shellcraft prompt`
   _sc_prompt_hook() {
-    PS1=$(command shellcraft prompt --shell bash --status "${_sc_ec:-0}" ${SSH_CONNECTION:+--remote "$USER@${HOSTNAME%%.*}"})
+    local -a extra=()
+    (( EUID == 0 )) && extra+=(--root)
+    [ -w . ] || extra+=(--readonly)
+    [ -n "${SSH_CONNECTION-}" ] && extra+=(--remote "${USER:-$(id -un)}@${HOSTNAME%%.*}")
+    local jobs_n=0 jlist
+    jlist=$(jobs -p 2>/dev/null)
+    [ -n "$jlist" ] && jobs_n=$(printf '%s\n' "$jlist" | wc -l | tr -d ' ')
+    PS1=$(command shellcraft prompt --shell bash --status "${_sc_ec:-0}" --duration "${_sc_ms:-0}" --jobs "$jobs_n" "${extra[@]}")
+  }
+  PROMPT_COMMAND="${PROMPT_COMMAND};_sc_prompt_hook"
+{%- elif prompt.builtin %}
+{% raw %}  # built-in prompt: directory, duration, exit status and symbol are drawn in bash; only plugin
+  # segments come from `shellcraft prompt --segments-only` when segments are configured.
+  _sc_p_paint() {
+    local t=$2
+    t=${t//\\/\\\\}; t=${t//\$/\\\$}; t=${t//\`/\\\`}
+    REPLY="\\["$'\e'"[${1}m\\]${t}\\["$'\e'"[0m\\]"
+  }
+  _sc_p_build() {
+    local st=$1 ms=$2 d=$PWD prefix="" rest=$PWD text h="" t=""
+    if [ -n "$HOME" ] && { [ "$d" = "$HOME" ] || [ "${d#"$HOME"/}" != "$d" ]; }; then
+      prefix="~"; rest=${d#"$HOME"}
+    fi
+    local IFS=/
+    set -f
+    local -a raw=($rest) parts=()
+    set +f
+    unset IFS
+    local p
+    for p in "${raw[@]}"; do [ -n "$p" ] && parts+=("$p"); done
+    local n=${#parts[@]}
+    if [ "$n" -gt 3 ]; then
+      text="…/${parts[n-3]}/${parts[n-2]}/${parts[n-1]}"
+    elif [ "$n" -eq 0 ]; then
+      text=${prefix:-/}
+    elif [ -z "$prefix" ]; then
+      local IFS=/; text="/${parts[*]}"; unset IFS
+    else
+      local IFS=/; text="~/${parts[*]}"; unset IFS
+    fi
+    if [ -n "${SSH_CONNECTION-}" ]; then
+      _sc_p_paint {% endraw %}{{ pal.dim|q }}{% raw %} "${USER:-$(id -un)}@${HOSTNAME%%.*}"
+      h="$REPLY "
+    fi
+    _sc_p_paint {% endraw %}{{ pal.dir|q }}{% raw %} "$text"
+    _sc_p_head="$h$REPLY"
+    if [ {% endraw %}{{ prompt.min_duration_ms }}{% raw %} -gt 0 ] && [ "$ms" -ge {% endraw %}{{ prompt.min_duration_ms }}{% raw %} ]; then
+      local s=$(( ms / 1000 ))
+      if [ "$s" -eq 0 ]; then text="${ms}ms"
+      elif [ "$s" -lt 60 ]; then text="${s}s"
+      elif [ "$s" -lt 3600 ]; then text="$(( s / 60 ))m$(( s % 60 ))s"
+      else text="$(( s / 3600 ))h$(( (s % 3600) / 60 ))m"
+      fi
+      _sc_p_paint {% endraw %}{{ pal.duration|q }}{% raw %} "$text"
+      t=" $REPLY"
+    fi
+    if [ "$st" -ne 0 ]; then
+      _sc_p_paint {% endraw %}{{ pal.err|q }}{% raw %} "[$st]"
+      t="$t $REPLY"
+    fi
+    if [ "$st" -eq 0 ]; then
+      _sc_p_paint {% endraw %}{{ pal.ok|q }}{% raw %} {% endraw %}{{ prompt.symbol|q }}{% raw %}
+    else
+      _sc_p_paint {% endraw %}{{ pal.err|q }}{% raw %} {% endraw %}{{ prompt.symbol|q }}{% raw %}
+    fi
+    _sc_p_tail="$t $REPLY "
+  }
+  _sc_prompt_hook() {
+    _sc_p_build "${_sc_ec:-0}" "${_sc_ms:-0}"{% endraw %}
+{%- if prompt.segments %}
+    local segs
+    segs=$(command shellcraft prompt --shell bash --segments-only)
+    PS1="$_sc_p_head$segs$_sc_p_tail"
+{%- else %}{% raw %}
+    if [ -s "${XDG_CACHE_HOME:-$HOME/.cache}/shellcraft/plugins.tsv" ]; then
+      local segs
+      segs=$(command shellcraft prompt --shell bash --segments-only)
+      PS1="$_sc_p_head$segs$_sc_p_tail"
+    else
+      PS1="$_sc_p_head$_sc_p_tail"
+    fi{% endraw %}
+{%- endif %}
   }
   PROMPT_COMMAND="${PROMPT_COMMAND};_sc_prompt_hook"
 {%- endif %}

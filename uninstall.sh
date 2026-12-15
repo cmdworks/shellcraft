@@ -4,8 +4,11 @@
 #   sh uninstall.sh --all    delete those too
 set -eu
 bin=$(command -v shellcraft 2>/dev/null || true)
+if [ -z "$bin" ] && [ -x "${SHELLCRAFT_INSTALL_DIR:-$HOME/.local/bin}/shellcraft" ]; then
+  bin="${SHELLCRAFT_INSTALL_DIR:-$HOME/.local/bin}/shellcraft"
+fi
 if [ -n "$bin" ]; then
-  shellcraft uninstall --purge || echo "shellcraft uninstall failed; continuing" >&2
+  "$bin" uninstall --purge || echo "shellcraft uninstall failed; continuing" >&2
 fi
 if [ "${1:-}" = "--all" ]; then
   for d in "${XDG_CONFIG_HOME:-$HOME/.config}/shellcraft" "${XDG_DATA_HOME:-$HOME/.local/share}/shellcraft" "${XDG_CACHE_HOME:-$HOME/.cache}/shellcraft"; do

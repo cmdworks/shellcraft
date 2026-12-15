@@ -1,12 +1,30 @@
-//! Git plugin: branch, dirty marker and repository state, read from `.git` without a `git`
+//! Git plugin: branch, dirty/staged markers and repository state, read from `.git` without a `git`
 //! subprocess.
+
+mod object;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use object::{common_dir, head_tree_entries, resolve_head, HeadState, Oid};
 use shellcraft_plugin::{Ctx, Plugin, Segment, Tone};
 
 pub struct Git;
+
+/// Tracked working-tree and staged index status of a repository.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RepoStatus {
+    /// A tracked file in the working tree differs from `.git/index` (or has an unmerged stage).
+    pub unstaged: bool,
+    /// `.git/index` differs from `HEAD`'s commit tree.
+    pub staged: bool,
+}
+
+impl RepoStatus {
+    pub fn is_dirty(self) -> bool {
+        self.unstaged || self.staged
+    }
+}
 
 impl Plugin for Git {
     fn name(&self) -> &'static str {
@@ -14,34 +32,49 @@ impl Plugin for Git {
     }
 
     fn describe(&self) -> &'static str {
-        "branch, dirty marker and merge/rebase state, no git subprocess"
+        "branch, dirty/staged marker and merge/rebase state, no git subprocess"
     }
 
     fn segments(&self, ctx: &Ctx) -> Vec<Segment> {
         let Some(branch) = git_branch(ctx.cwd) else {
             return Vec::new();
         };
-        // options (`[plugin.git.options]`, or set by a theme): `prefix` before the branch, `dirty`
-        // and `clean` markers (default: `*` when dirty, nothing when clean)
+        // options (`[plugin.git.options]`, or set by a theme): `prefix` before the branch, `dirty`,
+        // optional `staged`, and `clean` markers (default: `*` when dirty or staged, nothing when clean)
         let opt = |k: &str, default: &str| (ctx.opt)(k).unwrap_or_else(|| default.to_string());
         let prefix = opt("prefix", "");
         let mut seg = Segment::new(format!("{prefix}{branch}"), Tone::Git);
         if let Some(state) = git_state(ctx.cwd) {
             seg = seg.push(format!("|{state}"), Tone::Warn);
         }
-        match git_dirty(ctx.cwd) {
-            Some(true) => {
-                let dirty = opt("dirty", "*");
-                if !dirty.is_empty() {
-                    let tone = if (ctx.opt)("dirty").is_some() {
-                        Tone::Err
-                    } else {
-                        Tone::Warn
-                    };
-                    seg = seg.push(dirty, tone);
+        let separate_staged = (ctx.opt)("staged").is_some_and(|s| !s.is_empty());
+        let status = if separate_staged {
+            git_status(ctx.cwd)
+        } else {
+            git_dirty(ctx.cwd).map(|d| RepoStatus {
+                unstaged: d,
+                staged: false,
+            })
+        };
+        match status {
+            Some(st) if st.is_dirty() => {
+                let staged_opt = (ctx.opt)("staged").unwrap_or_default();
+                if st.staged && !staged_opt.is_empty() {
+                    seg = seg.push(staged_opt, Tone::Warn);
+                }
+                if st.unstaged || (st.staged && !separate_staged) {
+                    let dirty = opt("dirty", "*");
+                    if !dirty.is_empty() {
+                        let tone = if (ctx.opt)("dirty").is_some() {
+                            Tone::Err
+                        } else {
+                            Tone::Warn
+                        };
+                        seg = seg.push(dirty, tone);
+                    }
                 }
             }
-            Some(false) => {
+            Some(_) => {
                 let clean = opt("clean", "");
                 if !clean.is_empty() {
                     seg = seg.push(clean, Tone::Ok);
@@ -89,10 +122,19 @@ pub fn git_branch(dir: &Path) -> Option<String> {
 /// Largest index scanned; bigger repositories get no marker rather than a slow prompt.
 const MAX_INDEX_ENTRIES: usize = 20_000;
 
-/// Whether a tracked file differs from the index by size or mtime (`git status` without the
-/// subprocess). `None` when it cannot tell: unsupported index version, huge repo, or no index.
-/// Untracked files and staged-only changes are not detected.
+/// Working-tree and staged index status without a `git` subprocess (`DIRC` v2, v3 and v4; loose
+/// and packed `HEAD` trees). `None` when it cannot tell (unsupported index version, huge repo, or
+/// missing index). Untracked files are not scanned so `.gitignore` folders stay fast and accurate.
+pub fn git_status(dir: &Path) -> Option<RepoStatus> {
+    scan_repo(dir, false)
+}
+
+/// Whether a tracked file is modified in the working tree or staged in `.git/index`.
 pub fn git_dirty(dir: &Path) -> Option<bool> {
+    scan_repo(dir, true).map(RepoStatus::is_dirty)
+}
+
+fn scan_repo(dir: &Path, stop_on_unstaged: bool) -> Option<RepoStatus> {
     use std::os::unix::fs::MetadataExt;
     let (work, gitdir) = find_repo(dir)?;
     let data = fs::read(gitdir.join("index")).ok()?;
@@ -100,36 +142,95 @@ pub fn git_dirty(dir: &Path) -> Option<bool> {
         data.get(o..o + 4)
             .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
     };
-    if data.get(..4)? != b"DIRC" || !matches!(u32_at(4)?, 2 | 3) {
-        return None; // v4 compresses paths
+    let version = u32_at(4)?;
+    if data.get(..4)? != b"DIRC" || !matches!(version, 2..=4) {
+        return None;
     }
     let count = u32_at(8)? as usize;
     if count > MAX_INDEX_ENTRIES {
         return None;
     }
     let mut off = 12;
+    let mut prev_name: Vec<u8> = Vec::new();
+    let mut unstaged = false;
+    let mut index_entries: Vec<(String, Oid)> = Vec::with_capacity(count);
     for _ in 0..count {
         let (mtime_s, mtime_ns, size) = (u32_at(off + 8)?, u32_at(off + 12)?, u32_at(off + 36)?);
+        let oid_slice = data.get(off + 40..off + 60)?;
+        let mut oid = [0u8; 20];
+        oid.copy_from_slice(oid_slice);
         let flags = u16::from_be_bytes([*data.get(off + 60)?, *data.get(off + 61)?]);
-        let ext = u32_at(4)? == 3 && flags & 0x4000 != 0;
-        let name_off = if ext { 64 } else { 62 };
-        let len = data.get(off + name_off..)?.iter().position(|&b| b == 0)?;
-        let rel = std::str::from_utf8(&data[off + name_off..off + name_off + len]).ok()?;
-        // entries are NUL-padded so each starts on a multiple of 8 bytes from the previous
-        off += (name_off + len + 8) & !7;
-        match fs::symlink_metadata(work.join(rel)) {
-            Ok(m) => {
-                if m.size() as u32 != size
-                    || m.mtime() as u32 != mtime_s
-                    || m.mtime_nsec() as u32 != mtime_ns
-                {
-                    return Some(true);
-                }
-            }
-            Err(_) => return Some(true), // deleted
+        if (flags >> 12) & 3 != 0 {
+            // Unmerged conflict entry in the index.
+            unstaged = true;
         }
+        let ext = version >= 3 && flags & 0x4000 != 0;
+        let name_off = if ext { 64 } else { 62 };
+        let rel: String = if version == 4 {
+            let mut p = off + name_off;
+            let mut b = *data.get(p)?;
+            p += 1;
+            let mut strip = (b & 0x7f) as usize;
+            while b & 0x80 != 0 {
+                b = *data.get(p)?;
+                p += 1;
+                strip = ((strip + 1) << 7) | ((b & 0x7f) as usize);
+            }
+            let keep = prev_name.len().checked_sub(strip)?;
+            let len = data.get(p..)?.iter().position(|&c| c == 0)?;
+            prev_name.truncate(keep);
+            prev_name.extend_from_slice(&data[p..p + len]);
+            off = p + len + 1;
+            std::str::from_utf8(&prev_name).ok()?.to_string()
+        } else {
+            let len = data.get(off + name_off..)?.iter().position(|&b| b == 0)?;
+            let s = std::str::from_utf8(&data[off + name_off..off + name_off + len])
+                .ok()?
+                .to_string();
+            // v2/v3 entries are NUL-padded to an 8-byte multiple.
+            off += (name_off + len + 8) & !7;
+            s
+        };
+        if !unstaged {
+            match fs::symlink_metadata(work.join(&rel)) {
+                Ok(m) => {
+                    if m.size() as u32 != size
+                        || m.mtime() as u32 != mtime_s
+                        || m.mtime_nsec() as u32 != mtime_ns
+                    {
+                        unstaged = true;
+                    }
+                }
+                Err(_) => unstaged = true,
+            }
+        }
+        if unstaged && stop_on_unstaged {
+            return Some(RepoStatus {
+                unstaged: true,
+                staged: false,
+            });
+        }
+        index_entries.push((rel, oid));
     }
-    Some(false)
+
+    let common = common_dir(&gitdir);
+    let staged = match resolve_head(&gitdir, &common) {
+        Some(HeadState::Unborn) => !index_entries.is_empty(),
+        Some(HeadState::Commit(commit_oid)) => {
+            match head_tree_entries(&common, &commit_oid, MAX_INDEX_ENTRIES) {
+                Some(head_map) => {
+                    head_map.len() != index_entries.len()
+                        || index_entries
+                            .iter()
+                            .any(|(path, oid)| head_map.get(path) != Some(oid))
+                }
+                None => false,
+            }
+        }
+        None => false,
+    };
+
+    Some(RepoStatus { unstaged, staged })
 }
 
 /// `merge`, `rebase`, `cherry-pick`, `revert` or `bisect` while one is in progress.
@@ -183,6 +284,34 @@ mod tests {
         assert_eq!(git_dirty(&root), Some(false));
         fs::remove_file(root.join("a.txt")).expect("rm");
         assert_eq!(git_dirty(&root), Some(true));
+        git(&["checkout", "-q", "--", "."]);
+        assert_eq!(git_dirty(&root), Some(false));
+
+        // staged-only changes (modify + `git add`, and new file + `git add`) are detected
+        fs::write(root.join("d/b.txt"), "staged-edit").expect("write");
+        git(&["add", "d/b.txt"]);
+        assert_eq!(
+            git_status(&root),
+            Some(RepoStatus {
+                unstaged: false,
+                staged: true
+            })
+        );
+        assert_eq!(git_dirty(&root), Some(true));
+        git(&["commit", "-q", "-m", "second"]);
+        assert_eq!(git_dirty(&root), Some(false));
+
+        // packed objects + packed-refs (`git gc`) and index v4 both work without a subprocess
+        git(&["gc", "--quiet"]);
+        git(&["update-index", "--index-version", "4"]);
+        assert_eq!(git_dirty(&root), Some(false));
+        fs::write(root.join("d/c.txt"), "new-staged").expect("write");
+        git(&["add", "d/c.txt"]);
+        assert_eq!(git_dirty(&root), Some(true));
+        git(&["reset", "-q", "HEAD", "--", "d/c.txt"]);
+        fs::remove_file(root.join("d/c.txt")).expect("rm");
+        assert_eq!(git_dirty(&root), Some(false));
+
         assert_eq!(
             git_dirty(&std::env::temp_dir().join("sc-no-repo-here")),
             None

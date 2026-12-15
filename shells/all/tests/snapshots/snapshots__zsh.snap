@@ -220,7 +220,7 @@ if command -v shellcraft >/dev/null; then
   typeset -ga _sc_own=()
   _sc_cache_add() {
     (( _sc_hist_ready )) || return 0
-    [[ $1 == 0 && -n $3 && $3 != *$'\n'* && $3 != *$'\t'* ]] || return 0
+    [[ $1 == 0 && -n $3 && $3 != ' '* && $3 != *$'\n'* && $3 != *$'\t'* ]] || return 0
     local e="$2"$'\t'"$3"
     _sc_hist=("$e" "${(@)_sc_hist[1,2999]:#$e}")
     _sc_own=("$e" "${(@)_sc_own[1,4]}")   # the last few of our own, kept across a reload

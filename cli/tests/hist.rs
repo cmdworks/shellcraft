@@ -62,5 +62,52 @@ fn add_search_list_stats() {
     let stats = out(&run(&data, &["hist", "stats"]));
     assert!(stats.starts_with("commands: 4  failed: 1"), "{stats}");
     assert!(stats.contains("2  git status"), "{stats}");
+
+    // inline credential tokens are skipped automatically
+    add("0", "/a", &["curl", "ghp_1234567890abcdef"]);
+    assert!(!out(&run(&data, &["hist", "search", "ghp_"])).contains("ghp_"));
+
+    // import from zsh, bash and fish history files (idempotent on re-run)
+    std::fs::write(
+        data.join(".zsh_history"),
+        ": 1700000100:2;cargo clippy\n: 1700000101:0; private_zsh\n",
+    )
+    .expect("zsh_history");
+    std::fs::write(data.join(".bash_history"), "#1700000200\ncargo fmt\n").expect("bash_history");
+    std::fs::create_dir_all(data.join("fish")).expect("fish dir");
+    std::fs::write(
+        data.join("fish/fish_history"),
+        "- cmd: cargo bench\n  when: 1700000300\n",
+    )
+    .expect("fish_history");
+    assert_eq!(
+        out(&run(&data, &["hist", "import"])).trim(),
+        "imported 3 commands"
+    );
+    assert_eq!(
+        out(&run(&data, &["hist", "import"])).trim(),
+        "imported 0 commands"
+    );
+    assert!(out(&run(&data, &["hist", "search", "cargo"])).contains("cargo bench"));
+
+    // prune failed, matching and excess commands
+    assert_eq!(
+        out(&run(&data, &["hist", "prune", "--failed"])).trim(),
+        "removed 1 commands"
+    );
+    assert_eq!(
+        out(&run(&data, &["hist", "prune", "--matching", "multi"])).trim(),
+        "removed 1 commands"
+    );
+    assert_eq!(
+        out(&run(&data, &["hist", "prune", "--keep", "2"])).trim(),
+        "removed 3 commands"
+    );
+    assert_eq!(
+        out(&run(&data, &["hist", "search", "--all"]))
+            .lines()
+            .count(),
+        2
+    );
     let _ = std::fs::remove_dir_all(&data);
 }

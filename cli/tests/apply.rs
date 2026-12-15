@@ -276,3 +276,19 @@ fn wired_bash_loads_config() {
 fn wired_fish_loads_config() {
     wired_shell_loads_config("fish", &["-i", "-c", "echo $SC_TEST"]);
 }
+
+#[test]
+fn reapply_refreshes_all_previously_generated_shells() {
+    let e = Env::new("multi-shell-reapply");
+    std::fs::write(e.cfg(), "[shell]\ndefault = \"zsh\"\n[env]\nK = \"v1\"\n").expect("write");
+    assert!(e.run(&["apply", "--shell", "zsh"]).status.success());
+    assert!(e.run(&["apply", "--shell", "fish"]).status.success());
+    std::fs::write(e.cfg(), "[shell]\ndefault = \"zsh\"\n[env]\nK = \"v2\"\n").expect("write v2");
+    assert!(e.run(&["apply"]).status.success());
+    let zsh_init =
+        std::fs::read_to_string(e.dir.join("cache/shellcraft/init.zsh")).expect("init.zsh");
+    let fish_init =
+        std::fs::read_to_string(e.dir.join("cache/shellcraft/init.fish")).expect("init.fish");
+    assert!(zsh_init.contains("v2"), "zsh updated");
+    assert!(fish_init.contains("v2"), "fish also updated: {fish_init}");
+}

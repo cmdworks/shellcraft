@@ -15,7 +15,7 @@ if command -v shellcraft >/dev/null; then
   typeset -ga _sc_own=()
   _sc_cache_add() {
     (( _sc_hist_ready )) || return 0
-    [[ $1 == 0 && -n $3 && $3 != *$'\n'* && $3 != *$'\t'* ]] || return 0
+    [[ $1 == 0 && -n $3 && $3 != ' '* && $3 != *$'\n'* && $3 != *$'\t'* ]] || return 0
     local e="$2"$'\t'"$3"
     _sc_hist=("$e" "${(@)_sc_hist[1,2999]:#$e}")
     _sc_own=("$e" "${(@)_sc_own[1,4]}")   # the last few of our own, kept across a reload
@@ -75,27 +75,27 @@ if command -v shellcraft >/dev/null; then
       start=$(( pos + ${#rest} - ${#${rest##[[:space:]]#}} - 1 ))
       end=$(( start + ${#w} )); pos=$(( end + 1 ))
       if [[ $w == \#* ]]; then
-        region_highlight+=("$start $n fg=8 memo=shellcraft"); break
+        region_highlight+=("$start $n fg={% endraw %}{{ hl.comment.zsh }}{% raw %} memo=shellcraft"); break
       elif [[ $w == [\|\&\;]## ]]; then
-        st=fg=blue; expect=1; prefix=0
+        st=fg={% endraw %}{{ hl.operator.zsh }}{% raw %}; expect=1; prefix=0
       elif [[ $w == [0-9]#[\<\>]* ]]; then
-        st=fg=blue; [[ $w == [0-9]#[\<\>\&]## ]] && skip=1
+        st=fg={% endraw %}{{ hl.operator.zsh }}{% raw %}; [[ $w == [0-9]#[\<\>\&]## ]] && skip=1
       elif (( skip )); then
         skip=0; continue
       elif (( expect )) && [[ $w == [A-Za-z_][A-Za-z0-9_]#=* ]]; then
-        region_highlight+=("$start $(( start + ${#${w%%=*}} )) fg=magenta memo=shellcraft"); continue
+        region_highlight+=("$start $(( start + ${#${w%%=*}} )) fg={% endraw %}{{ hl.variable.zsh }}{% raw %} memo=shellcraft"); continue
       elif (( expect )) && ! { (( prefix )) && [[ $w == -* ]] }; then
         if (( $+commands[$w] || $+aliases[$w] || $+functions[$w] || $+builtins[$w] || $reswords[(Ie)$w] )) || [[ -x $w ]]; then
-          st=fg=green,bold
+          st=fg={% endraw %}{{ hl.command.zsh }}{% raw %},bold
         elif (( end == n )); then
           continue  # still typing this word: no verdict yet
         else
-          st=fg=red
+          st=fg={% endraw %}{{ hl.error.zsh }}{% raw %}
         fi
         case $w in sudo|doas|env|command|exec|nohup|time|builtin|noglob|nocorrect|xargs) prefix=1 ;; *) expect=0 ;; esac
-      elif [[ $w == -* ]]; then st=fg=cyan
-      elif [[ $w == [\'\"]* ]]; then st=fg=yellow
-      elif [[ $w == \$* ]]; then st=fg=magenta
+      elif [[ $w == -* ]]; then st=fg={% endraw %}{{ hl.param.zsh }}{% raw %}
+      elif [[ $w == [\'\"]* ]]; then st=fg={% endraw %}{{ hl.quote.zsh }}{% raw %}
+      elif [[ $w == \$* ]]; then st=fg={% endraw %}{{ hl.variable.zsh }}{% raw %}
       else continue
       fi
       region_highlight+=("$start $end $st memo=shellcraft")
@@ -109,7 +109,7 @@ if command -v shellcraft >/dev/null; then
       _sc_suggest
       if [[ -n $REPLY ]]; then
         POSTDISPLAY=${REPLY#"$BUFFER"}
-        region_highlight+=("${#BUFFER} $(( ${#BUFFER} + ${#POSTDISPLAY} )) fg=8 memo=shellcraft")
+        region_highlight+=("${#BUFFER} $(( ${#BUFFER} + ${#POSTDISPLAY} )) fg={% endraw %}{{ hl.comment.zsh }}{% raw %} memo=shellcraft")
       fi
     fi
     (( _sc_highlight )) && _sc_highlight_line

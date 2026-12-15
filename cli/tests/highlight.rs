@@ -151,12 +151,24 @@ fn zsh_suggests_and_colours_without_starting_a_process() {
     );
     let added = zsh(
         &root,
-        r#"BUFFER='git sw'; _sc_suggest; print -r -- "[$REPLY]"; _sc_cache_add 0 /work 'git switch main'; _sc_suggest; print -r -- "[$REPLY]"; _sc_cache_add 1 /work 'git swfail'; BUFFER='git swf'; _sc_suggest; print -r -- "[$REPLY]""#,
+        r#"BUFFER='git sw'; _sc_suggest; print -r -- "[$REPLY]"; _sc_cache_add 0 /work 'git switch main'; _sc_suggest; print -r -- "[$REPLY]"; _sc_cache_add 1 /work 'git swfail'; BUFFER='git swf'; _sc_suggest; print -r -- "[$REPLY]"; _sc_cache_add 0 /work ' secret_cmd'; BUFFER=' se'; _sc_suggest; print -r -- "[$REPLY]""#,
     );
     assert_eq!(
         added.lines().collect::<Vec<_>>(),
-        ["[]", "[git switch main]", "[]"],
-        "{added}"
+        ["[]", "[git switch main]", "[]", "[]"],
+        "leading-space and failed commands stay out of in-shell suggestions: {added}"
+    );
+
+    // switching to a 256-colour theme recolours zsh syntax highlighting too
+    assert!(sc(&root, &["install", "nord"]).0);
+    assert!(sc(&root, &["theme", "nord", "--shell", "zsh"]).0);
+    let themed = zsh(
+        &root,
+        r#"BUFFER='ls -l'; CURSOR=${#BUFFER}; _sc_line_update; print -l -- $region_highlight"#,
+    );
+    assert!(
+        themed.contains("0 2 fg=108,bold") && themed.contains("3 5 fg=109"),
+        "nord palette applied to zsh region_highlight:\n{themed}"
     );
     let _ = fs::remove_dir_all(&root);
 }

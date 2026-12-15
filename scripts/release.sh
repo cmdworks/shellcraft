@@ -2,6 +2,7 @@
 # Build release assets in ./dist for one target (default: this machine):
 #   scripts/release.sh [target-triple]        then upload dist/* to a GitHub release
 #   scripts/release.sh formula                write dist/shellcraft.rb from the tarballs in dist/
+#   scripts/release.sh sign <key-file>        write Ed25519 .sig files for dist/*.tar.gz and version.txt
 # Assets (what install.sh, `shellcraft update` and the Homebrew formula expect):
 #   shellcraft-<triple>.tar.gz   one file inside: shellcraft
 #   shellcraft-<triple>.tar.gz.sha256
@@ -14,6 +15,15 @@ export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
 dist=dist
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+
+if [ "${1:-}" = sign ]; then
+  key=${2:?usage: scripts/release.sh sign <key-file>}
+  for f in "$dist"/shellcraft-*.tar.gz "$dist"/version.txt; do
+    [ -f "$f" ] || continue
+    cargo run --quiet -- registry sign "$f" --key "$key"
+  done
+  exit 0
+fi
 
 if [ "${1:-}" = formula ]; then
   base="https://github.com/cmdworks/shellcraft/releases/download/v#{version}"

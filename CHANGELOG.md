@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Git prompt segment: detects staged changes (index vs `HEAD`, loose and packed objects, `packed-refs`), unmerged entries and `DIRC` v4 indexes without a `git` subprocess; optional `staged` marker.
+- Shells: `zsh` syntax highlighting and ghost text use the active theme's palette (`256`-colour and `24`-bit `38;2;R;G;B`), and leading-space private commands stay out of in-session suggestions; `bash` draws head/tail prompt parts in-shell, measures command duration via `PS0` (bash 5+) and keeps `--help` completion active alongside `bash-completion`; `fish` learns `--help` completions lazily for commands without a fish completion file; re-applying updates all previously generated `init.<shell>` files.
+- History: `shellcraft hist import` (from `~/.zsh_history`, `~/.bash_history`, `fish_history` or a file), `shellcraft hist prune` (`--keep`, `--older-than`, `--failed`, `--matching`), and automatic skipping of inline API credential tokens.
+- Plugin runtime: external segment caches store up to 64 directories instead of thrashing across terminals, throttle duplicate background refreshes, and drain large stdout without blocking.
+- Releases and CI: SemVer pre-release ordering in `shellcraft update` (`alpha.10` > `alpha.3`), optional Ed25519 release signature verification (`SHELLCRAFT_RELEASE_PUBKEY`, `scripts/release.sh sign`), CI runs on `main` pushes and pull requests, `uninstall.sh` with `~/.local/bin` fallback, and one plugin per official theme (`nord`, `dracula`, `gruvbox`).
+
 ## 0.1.0-alpha.3
 
 - Fix: zsh highlighting no longer prints "bad floating point constant" for words like `../`.

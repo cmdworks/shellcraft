@@ -212,6 +212,78 @@ impl Db {
             .collect::<std::result::Result<_, _>>()?;
         Ok((total as u64, failed as u64, top))
     }
+
+    /// Bulk-import `records` inside a single transaction, skipping exact `(ts, cmd)` pairs already
+    /// present so running `hist import` more than once is idempotent. Returns how many were added.
+    pub fn import_batch(&self, records: &[Record]) -> Result<usize> {
+        if records.is_empty() {
+            return Ok(0);
+        }
+        self.conn.execute_batch("BEGIN")?;
+        let mut added = 0usize;
+        {
+            let mut exists = self
+                .conn
+                .prepare("SELECT 1 FROM history WHERE ts = ?1 AND cmd = ?2 LIMIT 1")?;
+            let mut ins = self.conn.prepare(
+                "INSERT INTO history(ts, exit, dur, cwd, cmd) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+            for r in records {
+                let seen = exists
+                    .query_row(params![r.when as i64, r.command], |_| Ok(()))
+                    .is_ok();
+                if !seen {
+                    ins.execute(params![
+                        r.when as i64,
+                        r.exit,
+                        r.duration_ms as i64,
+                        r.cwd,
+                        r.command
+                    ])?;
+                    added += 1;
+                }
+            }
+        }
+        self.conn.execute_batch("COMMIT")?;
+        Ok(added)
+    }
+
+    /// Delete entries matching the given retention rules; returns how many rows were removed.
+    pub fn prune(
+        &self,
+        keep: Option<usize>,
+        older_than_ts: Option<u64>,
+        failed_only: bool,
+        matching: Option<&str>,
+    ) -> Result<usize> {
+        let mut removed = 0usize;
+        if failed_only {
+            removed += self
+                .conn
+                .execute("DELETE FROM history WHERE exit != 0", [])?;
+        }
+        if let Some(cutoff) = older_than_ts {
+            removed += self
+                .conn
+                .execute("DELETE FROM history WHERE ts < ?1", params![cutoff as i64])?;
+        }
+        if let Some(needle) = matching.filter(|s| !s.is_empty()) {
+            removed += self.conn.execute(
+                "DELETE FROM history WHERE instr(lower(cmd), lower(?1)) > 0",
+                params![needle],
+            )?;
+        }
+        if let Some(n) = keep {
+            removed += self.conn.execute(
+                "DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY id DESC LIMIT ?1)",
+                params![n as i64],
+            )?;
+        }
+        if removed > 0 {
+            let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        }
+        Ok(removed)
+    }
 }
 
 #[cfg(test)]

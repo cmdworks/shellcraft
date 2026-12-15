@@ -267,3 +267,88 @@ fn layout_theme_draws_parts_and_both_sides() {
     );
     let _ = std::fs::remove_dir_all(home);
 }
+
+/// Same byte-for-byte parity check for bash: `_sc_p_build` in `init.bash` produces the exact same
+/// bytes as `shellcraft prompt --shell bash` across directories, SSH, exit codes and durations.
+#[test]
+fn bash_prompt_matches_the_renderer_byte_for_byte() {
+    if Command::new("bash").arg("--version").output().is_err() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("sc-bprompt-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("home/a/b/c/d/e")).expect("mkdir");
+    std::fs::create_dir_all(root.join("cfg/shellcraft")).expect("mkdir");
+    let root = std::fs::canonicalize(&root).expect("canonical");
+    std::fs::write(
+        root.join("cfg/shellcraft/shellcraft.toml"),
+        "[prompt]\nsegments = []\nsymbol = \"$>`\"\nmin_duration_ms = 1500\n",
+    )
+    .expect("config");
+    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_shellcraft"));
+    let envs = |c: &mut Command| {
+        c.env("HOME", root.join("home"))
+            .env("XDG_CONFIG_HOME", root.join("cfg"))
+            .env("XDG_CACHE_HOME", root.join("cache"))
+            .env("XDG_DATA_HOME", root.join("data"))
+            .env(
+                "PATH",
+                format!(
+                    "{}:/opt/homebrew/bin:/usr/bin:/bin",
+                    bin.parent().expect("dir").display()
+                ),
+            );
+    };
+    let mut apply = Command::new(bin);
+    envs(&mut apply);
+    assert!(apply
+        .args(["apply", "--shell", "bash"])
+        .output()
+        .expect("apply")
+        .status
+        .success());
+    let script = format!(
+        r#"
+. "{init}"
+bad=0; n=0
+export USER=tester HOSTNAME=mybox.local
+for dir in "$HOME" "$HOME/a" "$HOME/a/b/c" "$HOME/a/b/c/d/e" / /usr/lib /usr; do
+  cd "$dir" || continue
+  for ssh in 0 1; do
+    if [ "$ssh" -eq 1 ]; then
+      export SSH_CONNECTION="1 2 3 4"; remote=(--remote "tester@mybox")
+    else
+      unset SSH_CONNECTION; remote=()
+    fi
+    for st in 0 1 130; do
+      for ms in 0 1499 1500 3000 61000 3700000; do
+        want=$(command shellcraft prompt --shell bash --status "$st" --duration "$ms" "${{remote[@]}}")
+        _sc_p_build "$st" "$ms"
+        got="$_sc_p_head$_sc_p_tail"
+        n=$((n + 1))
+        if [ "$got" != "$want" ]; then
+          bad=$((bad + 1))
+          printf 'DIFF dir=%s ssh=%s st=%s ms=%s\n want=%q\n got =%q\n' "$dir" "$ssh" "$st" "$ms" "$want" "$got"
+        fi
+      done
+    done
+  done
+done
+echo "checked=$n bad=$bad"
+"#,
+        init = root.join("cache/shellcraft/init.bash").display()
+    );
+    let mut bash = Command::new("bash");
+    envs(&mut bash);
+    let out = bash
+        .args(["--norc", "--noprofile", "-i", "-c", &script])
+        .output()
+        .expect("bash");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("bad=0") && text.contains("checked=252"),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

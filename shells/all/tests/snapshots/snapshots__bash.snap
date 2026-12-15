@@ -43,16 +43,31 @@ if ! shopt -oq posix; then
   fi
 fi
 # Commands without a completion spec: flags and subcommands learned from --help (bash 4.1+,
-# and only when bash-completion's own loader is absent)
+# wrapping bash-completion's dynamic loader when present so real completion files still win)
 if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 1) )) \
-   && ! declare -F _completion_loader >/dev/null && command -v shellcraft >/dev/null; then
+   && command -v shellcraft >/dev/null; then
   _sc_default_complete() {
     local line
     COMPREPLY=()
-    while IFS= read -r line; do COMPREPLY+=("${line%%$'\t'*}"); done \
-      < <(command shellcraft complete -- "${COMP_WORDS[@]:0:COMP_CWORD+1}" 2>/dev/null)
+    while IFS= read -r line; do
+      [[ -n $line ]] && COMPREPLY+=("${line%%$'\t'*}")
+    done < <(command shellcraft complete -- "${COMP_WORDS[@]:0:COMP_CWORD+1}" 2>/dev/null)
   }
-  complete -o bashdefault -o default -D -F _sc_default_complete
+  if declare -F _completion_loader >/dev/null && ! declare -F _sc_orig_loader >/dev/null; then
+    eval "_sc_orig_loader() $(declare -f _completion_loader | tail -n +2)"
+    _completion_loader() {
+      _sc_orig_loader "$@"
+      local rc=$? spec
+      spec=$(complete -p -- "$1" 2>/dev/null)
+      if [[ $spec == *" _minimal "* || $spec == *" _comp_complete_minimal "* || -z $spec ]]; then
+        complete -o bashdefault -o default -F _sc_default_complete -- "$1"
+        return 124
+      fi
+      return "$rc"
+    }
+  elif ! declare -F _completion_loader >/dev/null; then
+    complete -o bashdefault -o default -D -F _sc_default_complete
+  fi
 fi
 
 
@@ -98,20 +113,88 @@ unset -f _sc_cached_init
 # --- history (recorded by shellcraft: Ctrl-R searches it) ---
 if command -v shellcraft >/dev/null; then
   _sc_hist_n=
+  _sc_ms=0
+  if (( BASH_VERSINFO[0] >= 5 )); then
+    PS0="${PS0-}\${_sc_z:0:\$(( _sc_t0 = \${EPOCHREALTIME/./} / 1000, 0 ))}"
+  fi
   _sc_hist_hook() {
     local ec=$? line
     _sc_ec=$ec
+    _sc_ms=0
+    if [ -n "${_sc_t0-}" ]; then
+      _sc_ms=$(( ${EPOCHREALTIME/./} / 1000 - _sc_t0 ))
+      (( _sc_ms < 0 )) && _sc_ms=0
+      unset _sc_t0
+    fi
     line=$(HISTTIMEFORMAT= builtin history 1)
     if [[ $line =~ ^[[:space:]]*([0-9]+)[[:space:]]+(.*)$ ]] && [ "${BASH_REMATCH[1]}" != "$_sc_hist_n" ]; then
       _sc_hist_n=${BASH_REMATCH[1]}
-      ( command shellcraft hist add --exit "$ec" --cwd "$PWD" -- "${BASH_REMATCH[2]}" >/dev/null 2>&1 & )
+      ( command shellcraft hist add --exit "$ec" --duration "${_sc_ms:-0}" --cwd "$PWD" -- "${BASH_REMATCH[2]}" >/dev/null 2>&1 & )
     fi
     return "$ec"
   }
   PROMPT_COMMAND="_sc_hist_hook${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
-  # built-in prompt (shellcraft prompt), rebuilt before each prompt
+  # built-in prompt: directory, duration, exit status and symbol are drawn in bash; only plugin
+  # segments come from `shellcraft prompt --segments-only` when segments are configured.
+  _sc_p_paint() {
+    local t=$2
+    t=${t//\\/\\\\}; t=${t//\$/\\\$}; t=${t//\`/\\\`}
+    REPLY="\\["$'\e'"[${1}m\\]${t}\\["$'\e'"[0m\\]"
+  }
+  _sc_p_build() {
+    local st=$1 ms=$2 d=$PWD prefix="" rest=$PWD text h="" t=""
+    if [ -n "$HOME" ] && { [ "$d" = "$HOME" ] || [ "${d#"$HOME"/}" != "$d" ]; }; then
+      prefix="~"; rest=${d#"$HOME"}
+    fi
+    local IFS=/
+    set -f
+    local -a raw=($rest) parts=()
+    set +f
+    unset IFS
+    local p
+    for p in "${raw[@]}"; do [ -n "$p" ] && parts+=("$p"); done
+    local n=${#parts[@]}
+    if [ "$n" -gt 3 ]; then
+      text="…/${parts[n-3]}/${parts[n-2]}/${parts[n-1]}"
+    elif [ "$n" -eq 0 ]; then
+      text=${prefix:-/}
+    elif [ -z "$prefix" ]; then
+      local IFS=/; text="/${parts[*]}"; unset IFS
+    else
+      local IFS=/; text="~/${parts[*]}"; unset IFS
+    fi
+    if [ -n "${SSH_CONNECTION-}" ]; then
+      _sc_p_paint '90' "${USER:-$(id -un)}@${HOSTNAME%%.*}"
+      h="$REPLY "
+    fi
+    _sc_p_paint '34' "$text"
+    _sc_p_head="$h$REPLY"
+    if [ 2000 -gt 0 ] && [ "$ms" -ge 2000 ]; then
+      local s=$(( ms / 1000 ))
+      if [ "$s" -eq 0 ]; then text="${ms}ms"
+      elif [ "$s" -lt 60 ]; then text="${s}s"
+      elif [ "$s" -lt 3600 ]; then text="$(( s / 60 ))m$(( s % 60 ))s"
+      else text="$(( s / 3600 ))h$(( (s % 3600) / 60 ))m"
+      fi
+      _sc_p_paint '33' "$text"
+      t=" $REPLY"
+    fi
+    if [ "$st" -ne 0 ]; then
+      _sc_p_paint '31' "[$st]"
+      t="$t $REPLY"
+    fi
+    if [ "$st" -eq 0 ]; then
+      _sc_p_paint '32' '❯'
+    else
+      _sc_p_paint '31' '❯'
+    fi
+    _sc_p_tail="$t $REPLY "
+  }
   _sc_prompt_hook() {
-    PS1=$(command shellcraft prompt --shell bash --status "${_sc_ec:-0}" ${SSH_CONNECTION:+--remote "$USER@${HOSTNAME%%.*}"})
+    _sc_p_build "${_sc_ec:-0}" "${_sc_ms:-0}"
+    local segs
+    segs=$(command shellcraft prompt --shell bash --segments-only)
+    PS1="$_sc_p_head$segs$_sc_p_tail"
   }
   PROMPT_COMMAND="${PROMPT_COMMAND};_sc_prompt_hook"
   _sc_file_widget() {

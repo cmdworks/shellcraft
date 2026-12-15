@@ -39,12 +39,43 @@ fn parts(v: &str) -> Vec<u64> {
         .collect()
 }
 
+fn cmp_prerelease(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let mut ia = a.split('.');
+    let mut ib = b.split('.');
+    loop {
+        match (ia.next(), ib.next()) {
+            (None, None) => return Ordering::Equal,
+            (Some(_), None) => return Ordering::Greater,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(sa), Some(sb)) => {
+                let da = !sa.is_empty() && sa.bytes().all(|c| c.is_ascii_digit());
+                let db = !sb.is_empty() && sb.bytes().all(|c| c.is_ascii_digit());
+                let ord = match (da, db) {
+                    (true, true) => sa
+                        .parse::<u64>()
+                        .unwrap_or(0)
+                        .cmp(&sb.parse::<u64>().unwrap_or(0)),
+                    // SemVer 2.0: numeric pre-release identifiers have lower precedence than non-numeric.
+                    (true, false) => Ordering::Less,
+                    (false, true) => Ordering::Greater,
+                    (false, false) => sa.cmp(sb),
+                };
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+        }
+    }
+}
+
 /// Is `latest` a higher version than `current`? Dotted numbers compare numerically; with equal
-/// numbers a release is newer than its pre-release (`0.1.0` over `0.1.0-alpha`), and pre-releases
-/// compare by their text (`alpha` before `beta`).
+/// numbers a release is newer than its pre-release (`0.1.0` over `0.1.0-alpha`), and pre-release
+/// segments compare numerically when dotted (`0.1.0-alpha.10` over `0.1.0-alpha.3`).
 pub fn newer(latest: &str, current: &str) -> bool {
     let split = |v: &str| {
         let v = v.trim().trim_start_matches('v');
+        let v = v.split_once('+').map_or(v, |(main, _)| main);
         let (num, pre) = v.split_once('-').map_or((v, ""), |(n, p)| (n, p));
         (parts(num), pre.to_string())
     };
@@ -56,10 +87,31 @@ pub fn newer(latest: &str, current: &str) -> bool {
         std::cmp::Ordering::Equal => match (pa.is_empty(), pb.is_empty()) {
             (true, false) => true,
             (false, true) | (true, true) => false,
-            (false, false) => pa > pb,
+            (false, false) => cmp_prerelease(&pa, &pb) == std::cmp::Ordering::Greater,
         },
         other => other == std::cmp::Ordering::Greater,
     }
+}
+
+/// Trusted Ed25519 release public keys (64-hex each), from build-time or runtime
+/// `SHELLCRAFT_RELEASE_PUBKEY` (comma- or whitespace-separated).
+pub fn trusted_release_keys() -> Vec<String> {
+    let mut out = Vec::new();
+    let mut push = |raw: &str| {
+        for k in raw.split(|c: char| c == ',' || c.is_ascii_whitespace()) {
+            let k = k.trim();
+            if !k.is_empty() && !out.iter().any(|e| e == k) {
+                out.push(k.to_string());
+            }
+        }
+    };
+    if let Some(built_in) = option_env!("SHELLCRAFT_RELEASE_PUBKEY") {
+        push(built_in);
+    }
+    if let Ok(runtime) = std::env::var("SHELLCRAFT_RELEASE_PUBKEY") {
+        push(&runtime);
+    }
+    out
 }
 
 fn managed(exe: &Path) -> Option<&'static str> {
@@ -70,11 +122,28 @@ fn managed(exe: &Path) -> Option<&'static str> {
 
 /// Check `base` for a newer version than `current`; unless `check_only`, install it over `exe`.
 pub fn run(base: &str, current: &str, exe: &Path, check_only: bool) -> Result<Outcome> {
+    run_with_keys(base, current, exe, check_only, &trusted_release_keys())
+}
+
+/// Like [`run`], verifying Ed25519 `.sig` files when `keys` is non-empty.
+pub fn run_with_keys(
+    base: &str,
+    current: &str,
+    exe: &Path,
+    check_only: bool,
+    keys: &[String],
+) -> Result<Outcome> {
     if let Some(how) = managed(exe) {
         return Ok(Outcome::Managed(how));
     }
     let text = download::fetch(&format!("{base}/version.txt"))
         .context("looking for a newer shellcraft")?;
+    if !keys.is_empty() {
+        let sig = download::fetch(&format!("{base}/version.txt.sig"))
+            .context("release signature missing (version.txt.sig)")?;
+        download::verify_signature(&text, &String::from_utf8_lossy(&sig), keys)
+            .context("verifying signature of version.txt")?;
+    }
     let latest = String::from_utf8_lossy(&text).trim().to_string();
     if latest.is_empty()
         || !latest
@@ -94,11 +163,12 @@ pub fn run(base: &str, current: &str, exe: &Path, check_only: bool) -> Result<Ou
         bail!("the running program is not called `shellcraft`; update it by hand");
     }
     let dir = exe.parent().context("the binary has no folder")?;
-    download::install(
+    download::install_signed(
         base,
         &format!("shellcraft-{triple}.tar.gz"),
         "shellcraft",
         dir,
+        keys,
     )
     .with_context(|| format!("updating {} (is the folder writable?)", exe.display()))?;
     Ok(Outcome::Updated {
@@ -125,6 +195,14 @@ mod tests {
         );
         assert!(newer("0.1.0-beta", "0.1.0-alpha") && !newer("0.1.0-alpha", "0.1.0-alpha"));
         assert!(newer("0.1.1-alpha", "0.1.0") && !newer("0.1.0-alpha", "0.1.1"));
+        assert!(
+            newer("0.1.0-alpha.10", "0.1.0-alpha.3")
+                && !newer("0.1.0-alpha.3", "0.1.0-alpha.10")
+                && newer("0.1.0-alpha.3.1", "0.1.0-alpha.3")
+                && newer("0.1.0-beta.1", "0.1.0-alpha.10")
+                && !newer("0.1.0-alpha.3+build9", "0.1.0-alpha.3+build1"),
+            "dotted pre-release numbers and build metadata follow SemVer"
+        );
     }
 
     #[test]

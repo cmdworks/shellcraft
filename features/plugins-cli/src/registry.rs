@@ -424,7 +424,7 @@ pub enum RegistryCmd {
     Init { dir: PathBuf },
     /// Create a signing key pair: the secret key is written to FILE, the public key is printed
     Keygen { file: PathBuf },
-    /// Sign a registry folder's index.toml with a secret key (writes index.toml.sig)
+    /// Sign a registry folder's index.toml (or a single release file) with a secret key (writes <file>.sig)
     Sign {
         registry: PathBuf,
         #[arg(long)]
@@ -563,11 +563,8 @@ pub fn run_registry(cmd: RegistryCmd, host: &Host) -> Result<()> {
             Ok(())
         }
         RegistryCmd::Sign { registry, key } => {
-            let public = super::sign::sign(&registry, &key)?;
-            println!(
-                "signed {}/index.toml (public key {public})",
-                registry.display()
-            );
+            let (sig_path, public) = super::sign::sign(&registry, &key)?;
+            println!("wrote {} (public key {public})", sig_path.display());
             Ok(())
         }
         RegistryCmd::Trust { key } => {

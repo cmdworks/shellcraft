@@ -26,8 +26,10 @@ pub fn run(config_path: &Path, shell: Option<&str>, print: bool, wire_rc: bool) 
             config_path.display()
         )
     })?;
-    let mut cfg =
+    let raw_cfg =
         Config::from_toml(&text).with_context(|| format!("in {}", config_path.display()))?;
+    let mut cfg = raw_cfg.clone();
+    let explicit_shell = shell.is_some();
     let shell = pick_shell(shell, &cfg)?;
     let (script, plugins) = generate(&mut cfg, shell, config_path)?;
     if cfg.theme.name != "default" && !cfg.theme_data.contains_key(&cfg.theme.name) {
@@ -54,6 +56,32 @@ pub fn run(config_path: &Path, shell: Option<&str>, print: bool, wire_rc: bool) 
     let cache_file = dir.join("config.bin");
     shellcraft_core::cache::store(&cache_file, config_path, &cfg)
         .with_context(|| format!("writing {}", cache_file.display()))?;
+
+    // When no `--shell` or `--rc` was given (auto-reapply from install/remove/update/theme/tui, or
+    // plain `shellcraft apply`), refresh any other shells that were already generated in the cache.
+    if !explicit_shell && !wire_rc {
+        for other in [
+            Shell::Zsh,
+            Shell::Bash,
+            Shell::Fish,
+            Shell::Nushell,
+            Shell::Pwsh,
+        ] {
+            if other == shell {
+                continue;
+            }
+            let other_init = dir.join(format!("init.{}", other.file_ext()));
+            if other_init.is_file() {
+                let mut other_cfg = raw_cfg.clone();
+                if let Ok((other_script, _)) = generate(&mut other_cfg, other, config_path) {
+                    let _ = fs::write(&other_init, other_script);
+                    if !quiet() {
+                        println!("wrote {}", other_init.display());
+                    }
+                }
+            }
+        }
+    }
 
     let init_q = quote_for(shell, &init.display().to_string());
     let line = match shell {

@@ -26,7 +26,7 @@
 | `remove <name>` | remove a plugin |
 | `list` | bundled and installed plugins |
 | `plugin add\|update\|remove\|list\|search\|info\|link\|new\|check\|slots` | the full plugin commands (`add` shows a summary and asks; `link` uses a folder live while you develop) |
-| `registry add\|remove\|list\|update\|init\|publish\|keygen\|sign\|trust` | registries: where names are looked up, signing |
+| `registry add\|remove\|list\|update\|init\|publish\|keygen\|sign\|trust` | registries and Ed25519 signing (`sign` signs a registry folder's `index.toml` or any release file) |
 | `pull <repo>` / `push -m "..."` | restore a whole setup (config and pinned plugins) from a git repository, or save it back |
 
 Install flags for tools: `--dry-run`, `--native` (download a checksummed release instead of using a package manager).
@@ -36,8 +36,8 @@ Install flags for tools: `--dry-run`, `--native` (download a checksummed release
 | Command | What it does |
 | :--- | :--- |
 | `j <words>`, `ji <words>` (shell functions) | jump to a frecent directory; `ji` picks from a list. Backed by `jump add\|query\|list\|remove\|prune` |
-| `hist add\|search\|list\|stats\|suggest\|recent` | command history (Ctrl-R); `suggest` and `recent` feed the suggestion line |
-| `theme [name]` | list themes or switch one (recolours prompt, fzf, bat) |
+| `hist add\|search\|list\|stats\|suggest\|recent\|import\|prune` | command history (Ctrl-R); `import` loads existing zsh/bash/fish history; `prune` trims old, failed or matching commands |
+| `theme [name]` | list themes or switch one (recolours prompt, fzf, bat and shell highlighting) |
 | `cheat [topic]` | cheat sheets (`shellcraft` is built in, the rest come from the `cheats` plugin) |
 | `pick [--query Q] [--filter Q]` | fuzzy picker for lines on stdin |
 | `files [path] [--dirs]` | list files or directories, honouring `.gitignore` |

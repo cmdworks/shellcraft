@@ -2,5 +2,6 @@
 
 mod cmd;
 pub mod db;
+pub mod import;
 
 pub use cmd::{run, HistCmd};

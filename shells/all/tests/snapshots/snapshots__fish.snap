@@ -292,4 +292,35 @@ end
 function path-list
     printf '%s\n' $PATH
 end
+# Commands without their own fish completion: flags and subcommands learned from --help (cached)
+if command -q shellcraft
+    set -g _sc_comp_seen
+    function _sc_help_has
+        set -g _sc_comp_out (command shellcraft complete -- (commandline -opc) (commandline -ct) 2>/dev/null)
+        test (count $_sc_comp_out) -gt 0
+    end
+    function _sc_tab
+        set -l tok (commandline -opc)
+        if test (count $tok) -ge 1
+            set -l cmd $tok[1]
+            if string match -qr '^[A-Za-z0-9._-]+$' -- $cmd; and not contains -- $cmd $_sc_comp_seen; and command -q -- $cmd
+                set -ga _sc_comp_seen $cmd
+                if test (count (complete -c $cmd)) -eq 0
+                    set -l has_file 0
+                    for d in $fish_complete_path
+                        if test -f "$d/$cmd.fish"
+                            set has_file 1
+                            break
+                        end
+                    end
+                    if test $has_file -eq 0
+                        complete -c $cmd -f -n _sc_help_has -a '(printf "%s\n" $_sc_comp_out)'
+                    end
+                end
+            end
+        end
+        commandline -f complete
+    end
+    bind \t _sc_tab
+end
 set -e _sc_cache

@@ -66,6 +66,29 @@ pub enum HistCmd {
     },
     /// Totals and the most used commands
     Stats,
+    /// Import existing history from ~/.zsh_history, ~/.bash_history, fish_history (or FILE)
+    Import {
+        /// Specific history file to import (default: standard zsh, bash and fish files)
+        file: Option<PathBuf>,
+        /// Force format: zsh, bash or fish
+        #[arg(long)]
+        shell: Option<String>,
+    },
+    /// Remove old, failed, excess or secret-matching history entries
+    Prune {
+        /// Keep at most the newest N commands
+        #[arg(long)]
+        keep: Option<usize>,
+        /// Remove commands older than DAYS days
+        #[arg(long)]
+        older_than: Option<u64>,
+        /// Remove all commands with a non-zero exit status
+        #[arg(long)]
+        failed: bool,
+        /// Remove commands containing SUBSTR (case-insensitive)
+        #[arg(long)]
+        matching: Option<String>,
+    },
 }
 
 fn file() -> Result<PathBuf> {
@@ -103,8 +126,9 @@ pub fn run(cmd: HistCmd) -> Result<()> {
             command,
         } => {
             let command = command.join(" ");
-            // Like HISTCONTROL=ignorespace: a leading space keeps a command out of history.
-            if command.trim().is_empty() || command.starts_with(' ') {
+            // Like HISTCONTROL=ignorespace: a leading space (or an obvious inline API token)
+            // keeps a command out of history.
+            if crate::import::should_skip(&command) {
                 return Ok(());
             }
             let cwd = cwd.unwrap_or_else(|| {
@@ -124,14 +148,7 @@ pub fn run(cmd: HistCmd) -> Result<()> {
                 })
                 .with_context(|| format!("writing {}", path.display()))?;
             // tell other sessions (they read this one small file, no process) that history changed
-            let stamp = format!(
-                "{} {}\n",
-                session.unwrap_or_default(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_nanos())
-            );
-            let _ = std::fs::write(path.with_file_name("history.stamp"), stamp);
+            touch_stamp(&path, session.as_deref());
             Ok(())
         }
         HistCmd::Search(f) => {
@@ -181,5 +198,69 @@ pub fn run(cmd: HistCmd) -> Result<()> {
             }
             Ok(())
         }
+        HistCmd::Import {
+            file: target,
+            shell,
+        } => {
+            let ts = now();
+            let db = Db::open(&path)?;
+            let mut total_added = 0usize;
+            let parse_one = |kind: &str, bytes: &[u8]| match kind {
+                "zsh" => crate::import::parse_zsh(bytes, ts),
+                "fish" => crate::import::parse_fish(bytes, ts),
+                _ => crate::import::parse_bash(bytes, ts),
+            };
+            match target {
+                Some(f) => {
+                    let bytes =
+                        std::fs::read(&f).with_context(|| format!("reading {}", f.display()))?;
+                    let kind = crate::import::detect_kind(shell.as_deref(), &f, &bytes);
+                    total_added += db.import_batch(&parse_one(kind, &bytes))?;
+                }
+                None => {
+                    let home = std::env::var_os("HOME").map(PathBuf::from);
+                    let xdg = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+                    for (kind, src) in crate::import::default_sources(
+                        home.as_deref(),
+                        xdg.as_deref(),
+                        shell.as_deref(),
+                    ) {
+                        if let Ok(bytes) = std::fs::read(&src) {
+                            total_added += db.import_batch(&parse_one(kind, &bytes))?;
+                        }
+                    }
+                }
+            }
+            if total_added > 0 {
+                touch_stamp(&path, None);
+            }
+            println!("imported {total_added} commands");
+            Ok(())
+        }
+        HistCmd::Prune {
+            keep,
+            older_than,
+            failed,
+            matching,
+        } => {
+            let cutoff = older_than.map(|d| now().saturating_sub(d.saturating_mul(86_400)));
+            let removed = Db::open(&path)?.prune(keep, cutoff, failed, matching.as_deref())?;
+            if removed > 0 {
+                touch_stamp(&path, None);
+            }
+            println!("removed {removed} commands");
+            Ok(())
+        }
     }
+}
+
+fn touch_stamp(db_path: &std::path::Path, session: Option<&str>) {
+    let stamp = format!(
+        "{} {}\n",
+        session.unwrap_or_default(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    );
+    let _ = std::fs::write(db_path.with_file_name("history.stamp"), stamp);
 }

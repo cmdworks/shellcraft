@@ -36,6 +36,9 @@ def setup(tmp: Path, shell: str):
     tool.write_text("#!/bin/sh\ncase \"$1\" in\n  deploy) printf 'Options:\\n      --force   skip checks\\n      --env <E>  target\\n' ;;\n"
                     "  *) printf 'Commands:\\n  deploy   Ship the build\\n  destroy  Tear it down\\n  status   Show state\\n\\nOptions:\\n  -q, --quiet  Be quiet\\n' ;;\nesac\n")
     tool.chmod(0o755)
+    node = tmp / "fakebin/node"
+    node.write_text("#!/bin/sh\nprintf 'v20.11.0\\n'\n")
+    node.chmod(0o755)
     run = lambda *a: subprocess.run(a, env=env, check=True, capture_output=True, text=True)
     run("shellcraft", "init")
     cfg = tmp / "config/shellcraft/shellcraft.toml"
@@ -103,8 +106,12 @@ def steps(shell, fx):
                 ("completion from --help", "\x15mytool de\t", 8.0, ["deploy"]), ("completion flags", "\x15mytool deploy --\t", 2.5, ["--force"]),
                 ("git subcommand completion", "\x15git sta\t", 4.0, ["status"]),   # a menu lists stash and status; a unique match completes to status
                 ("option-c directory picker", "\x15\xc3\xa7", 1.5, ["/"])],
-        "bash": [("exit status in prompt", "\x15false\r", 1.5, ["[1]"])],
-        "fish": [("abbreviation", "\x15zz \r", 2.0, ["ABBR_OK"]), ("not-found hint", "\x15gti status\r", 3.0, ["command not found: gti", "did you mean"])],
+        "bash": [("exit status in prompt", "\x15false\r", 1.5, ["[1]"]),
+                 ("completion from --help", "\x15mytool sta\t", 2.5, ["status"]),
+                 ("completion flags", "\x15mytool deploy --f\t", 2.0, ["--force"])],
+        "fish": [("abbreviation", "\x15zz \r", 2.0, ["ABBR_OK"]), ("not-found hint", "\x15gti status\r", 3.0, ["command not found: gti", "did you mean"]),
+                 ("completion from --help", "\x15mytool sta\t", 2.5, ["status"]),
+                 ("completion flags", "\x15mytool deploy --f\t", 2.0, ["--force"])],
         "nu": [("not-found hint", "\x15gti\r", 3.0, ["did you mean"])],
         "pwsh": [("exit status in prompt", "\x15cmd /c exit 3\r", 2.5, ["["])],
     }

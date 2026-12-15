@@ -1576,6 +1576,7 @@ dependencies = [
 name = "shellcraft-bundled-git"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "flate2",
  "shellcraft-plugin",
 ]
 
@@ -1649,6 +1650,7 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "anyhow",
  "clap",
+ "ed25519-dalek",
  "flate2",
  "sha2",
  "shellcraft-core",

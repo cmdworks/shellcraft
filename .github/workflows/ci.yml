@@ -1,9 +1,10 @@
 name: ci
 
-# Builds run only when a version tag is pushed (vX.Y.Z), never on ordinary pushes or pull requests.
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+  pull_request:
 
 env:
   CARGO_TERM_COLOR: always

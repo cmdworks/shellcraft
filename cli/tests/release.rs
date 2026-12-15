@@ -148,6 +148,31 @@ fn install_script_installs_wires_the_shell_and_refuses_a_bad_checksum() {
     );
     let rc = fs::read_to_string(root.join("home/.zshrc")).expect("zshrc");
     assert!(rc.contains("shellcraft"), "the shell is wired: {rc}");
+    // uninstall.sh finds the binary even when its install folder is not on PATH
+    let uninst = Path::new(env!("CARGO_MANIFEST_DIR")).join("../uninstall.sh");
+    let out = Command::new("sh")
+        .arg(&uninst)
+        .arg("--all")
+        .env("HOME", root.join("home"))
+        .env("XDG_CONFIG_HOME", root.join("home/cfg"))
+        .env("XDG_CACHE_HOME", root.join("home/cache"))
+        .env("XDG_DATA_HOME", root.join("home/data"))
+        .env("SHELLCRAFT_INSTALL_DIR", &bindir)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("uninstall.sh");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!bindir.join("shellcraft").exists(), "binary removed");
+    assert!(!root.join("home/cfg/shellcraft").exists(), "config removed");
+    let rc_after = fs::read_to_string(root.join("home/.zshrc")).expect("zshrc");
+    assert!(
+        !rc_after.contains("shellcraft"),
+        "rc block removed: {rc_after}"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -275,5 +300,71 @@ fn update_checks_and_replaces_the_running_binary() {
         out.contains("could not check for a newer shellcraft"),
         "{out}"
     );
+    // signed release check: trusted key accepts a signed release and rejects an unsigned/tampered one
+    fs::copy(env!("CARGO_BIN_EXE_shellcraft"), &me).expect("restore");
+    let key_file = root.join("release.key");
+    let kg = Command::new(&me)
+        .args(["registry", "keygen"])
+        .arg(&key_file)
+        .output()
+        .expect("keygen");
+    assert!(kg.status.success());
+    let pubkey = String::from_utf8_lossy(&kg.stdout)
+        .lines()
+        .find_map(|l| l.strip_prefix("public key: "))
+        .expect("pubkey")
+        .trim()
+        .to_string();
+    let sign_file = |f: &Path| {
+        assert!(Command::new(&me)
+            .args(["registry", "sign"])
+            .arg(f)
+            .arg("--key")
+            .arg(&key_file)
+            .status()
+            .expect("sign")
+            .success());
+    };
+    let t = triple();
+    sign_file(&dist.join("version.txt"));
+    sign_file(&dist.join(format!("shellcraft-{t}.tar.gz")));
+    // unsigned server fails when SHELLCRAFT_RELEASE_PUBKEY is set
+    let url_unsigned = serve(routes("99.0.0\n"), 2);
+    let out = Command::new(&me)
+        .env("HOME", root.join("home"))
+        .env("SHELLCRAFT_UPDATE_URL", &url_unsigned)
+        .env("SHELLCRAFT_RELEASE_PUBKEY", &pubkey)
+        .arg("update")
+        .output()
+        .expect("update");
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("release signature missing"),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    // signed server succeeds when SHELLCRAFT_RELEASE_PUBKEY matches
+    let mut signed_routes = routes("99.0.0\n");
+    signed_routes.push((
+        "/version.txt.sig".to_string(),
+        fs::read(dist.join("version.txt.sig")).expect("ver sig"),
+    ));
+    signed_routes.push((
+        format!("/shellcraft-{t}.tar.gz.sig"),
+        fs::read(dist.join(format!("shellcraft-{t}.tar.gz.sig"))).expect("tar sig"),
+    ));
+    let url_signed = serve(signed_routes, 5);
+    let out = Command::new(&me)
+        .env("HOME", root.join("home"))
+        .env("SHELLCRAFT_UPDATE_URL", &url_signed)
+        .env("SHELLCRAFT_RELEASE_PUBKEY", &pubkey)
+        .arg("update")
+        .output()
+        .expect("update");
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("-> 99.0.0"),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+
     let _ = fs::remove_dir_all(&root);
 }

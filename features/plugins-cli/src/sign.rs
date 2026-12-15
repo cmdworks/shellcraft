@@ -40,16 +40,23 @@ pub fn keygen(file: &Path) -> Result<String> {
     Ok(hex(key.verifying_key().as_bytes()))
 }
 
-/// Sign `<registry>/index.toml` with the secret key in `key_file`; writes `index.toml.sig`.
-pub fn sign(registry: &Path, key_file: &Path) -> Result<String> {
+/// Sign `<registry>/index.toml` (when `target` is a folder) or `target` itself (when it is a file)
+/// with the secret key in `key_file`; writes `<file>.sig` and returns `(signed_path, public_key)`.
+pub fn sign(target: &Path, key_file: &Path) -> Result<(std::path::PathBuf, String)> {
     let secret: [u8; 32] = unhex(&fs::read_to_string(key_file).context("reading the key file")?)?;
     let key = SigningKey::from_bytes(&secret);
-    let index = fs::read(registry.join(super::registry::INDEX_FILE))?;
+    let file = if target.is_dir() {
+        target.join(super::registry::INDEX_FILE)
+    } else {
+        target.to_path_buf()
+    };
+    let bytes = fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
+    let sig_path = std::path::PathBuf::from(format!("{}.sig", file.display()));
     fs::write(
-        registry.join(SIG_FILE),
-        format!("{}\n", hex(&key.sign(&index).to_bytes())),
+        &sig_path,
+        format!("{}\n", hex(&key.sign(&bytes).to_bytes())),
     )?;
-    Ok(hex(key.verifying_key().as_bytes()))
+    Ok((sig_path, hex(key.verifying_key().as_bytes())))
 }
 
 /// Check the signature file in `dir` against the registry's `index` text and the trusted `keys`.
@@ -82,7 +89,7 @@ mod tests {
         fs::write(dir.join("index.toml"), "# index\n").expect("write");
         let pubkey = keygen(&dir.join("k")).expect("keygen");
         assert!(keygen(&dir.join("k")).is_err(), "never overwrites a key");
-        assert_eq!(sign(&dir, &dir.join("k")).expect("sign"), pubkey);
+        assert_eq!(sign(&dir, &dir.join("k")).expect("sign").1, pubkey);
         let keys = vec![pubkey.clone()];
         verify(&dir, "# index\n", &keys).expect("valid");
         assert!(

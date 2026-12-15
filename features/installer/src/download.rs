@@ -9,6 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
@@ -117,14 +118,63 @@ pub fn read_artifact(url: &str, sha256: &str, dev_dir: Option<&Path>) -> Result<
     Ok(bytes)
 }
 
+/// Decode `N` bytes from `N * 2` hex digits.
+fn unhex<const N: usize>(s: &str) -> Result<[u8; N]> {
+    let s = s.trim();
+    if s.len() != N * 2 || !s.is_ascii() {
+        bail!("expected {} hex digits", N * 2);
+    }
+    let mut out = [0u8; N];
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).context("not hex")?;
+    }
+    Ok(out)
+}
+
+/// Verify an Ed25519 hex signature over `bytes` against any key in `keys`.
+pub fn verify_signature(bytes: &[u8], sig_hex: &str, keys: &[String]) -> Result<()> {
+    let sig = Signature::from_bytes(&unhex::<64>(sig_hex).context("bad signature")?);
+    let mut valid_key = false;
+    for k in keys {
+        let bytes_k = unhex::<32>(k).context("bad release public key")?;
+        let vk = VerifyingKey::from_bytes(&bytes_k).context("bad release public key")?;
+        valid_key = true;
+        if vk.verify(bytes, &sig).is_ok() {
+            return Ok(());
+        }
+    }
+    if !valid_key {
+        bail!("no valid release public key configured");
+    }
+    bail!("signature does not match any trusted release key")
+}
+
 /// Download `<base>/<asset>` and `<base>/<asset>.sha256`, verify, and install `bin` into `dest`.
 pub fn install(base: &str, asset: &str, bin: &str, dest: &Path) -> Result<PathBuf> {
+    install_signed(base, asset, bin, dest, &[])
+}
+
+/// Like [`install`], and when `keys` is non-empty also requires a valid Ed25519 `<asset>.sig`.
+pub fn install_signed(
+    base: &str,
+    asset: &str,
+    bin: &str,
+    dest: &Path,
+    keys: &[String],
+) -> Result<PathBuf> {
     let archive = fetch(&format!("{base}/{asset}"))?;
     let sum_text = String::from_utf8_lossy(&fetch(&format!("{base}/{asset}.sha256"))?).into_owned();
     let expected = parse_checksum(&sum_text).context("checksum file has no sha256")?;
     let actual = sha256_hex(&archive);
     if actual != expected {
         bail!("checksum mismatch for {asset}: expected {expected}, got {actual}");
+    }
+    if !keys.is_empty() {
+        let sig_bytes = fetch(&format!("{base}/{asset}.sig"))
+            .with_context(|| format!("release signature missing ({asset}.sig)"))?;
+        let sig_text = String::from_utf8_lossy(&sig_bytes);
+        verify_signature(&archive, &sig_text, keys)
+            .with_context(|| format!("verifying signature of {asset}"))?;
     }
     let data = extract_binary(&archive, bin)?;
     fs::create_dir_all(dest)?;

@@ -34,7 +34,10 @@ What users of these assets rely on, so do not rename them:
 | the Homebrew formula | `releases/download/vX.Y.Z/shellcraft-<triple>.tar.gz` |
 
 The checksum is published next to the download, so it catches corruption, not a compromised release.
-Signing releases is planned.
+To also sign releases with Ed25519, create a key pair with `shellcraft registry keygen release.key`,
+build with `SHELLCRAFT_RELEASE_PUBKEY=<pubkey>` (or set it in the environment), and run
+`scripts/release.sh sign release.key` before uploading `dist/*` (`version.txt.sig` and `*.tar.gz.sig`
+are then verified by `shellcraft update`).
 
 ## The official plugins copy
 

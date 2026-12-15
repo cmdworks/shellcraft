@@ -11,16 +11,31 @@ fi
 
 {%- if completion.help %}
 {% raw %}# Commands without a completion spec: flags and subcommands learned from --help (bash 4.1+,
-# and only when bash-completion's own loader is absent)
+# wrapping bash-completion's dynamic loader when present so real completion files still win)
 if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 1) )) \
-   && ! declare -F _completion_loader >/dev/null && command -v shellcraft >/dev/null; then
+   && command -v shellcraft >/dev/null; then
   _sc_default_complete() {
     local line
     COMPREPLY=()
-    while IFS= read -r line; do COMPREPLY+=("${line%%$'\t'*}"); done \
-      < <(command shellcraft complete -- "${COMP_WORDS[@]:0:COMP_CWORD+1}" 2>/dev/null)
+    while IFS= read -r line; do
+      [[ -n $line ]] && COMPREPLY+=("${line%%$'\t'*}")
+    done < <(command shellcraft complete -- "${COMP_WORDS[@]:0:COMP_CWORD+1}" 2>/dev/null)
   }
-  complete -o bashdefault -o default -D -F _sc_default_complete
+  if declare -F _completion_loader >/dev/null && ! declare -F _sc_orig_loader >/dev/null; then
+    eval "_sc_orig_loader() $(declare -f _completion_loader | tail -n +2)"
+    _completion_loader() {
+      _sc_orig_loader "$@"
+      local rc=$? spec
+      spec=$(complete -p -- "$1" 2>/dev/null)
+      if [[ $spec == *" _minimal "* || $spec == *" _comp_complete_minimal "* || -z $spec ]]; then
+        complete -o bashdefault -o default -F _sc_default_complete -- "$1"
+        return 124
+      fi
+      return "$rc"
+    }
+  elif ! declare -F _completion_loader >/dev/null; then
+    complete -o bashdefault -o default -D -F _sc_default_complete
+  fi
 fi
 {% endraw %}{%- endif %}
 
