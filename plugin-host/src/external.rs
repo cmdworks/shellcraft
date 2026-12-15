@@ -84,6 +84,7 @@ fn store_rows(file: &Path, rows: &CacheRows) -> std::io::Result<()> {
         out.push_str(&format!("{ts}\t{dir}\t{line}\n"));
     }
     fs::write(&tmp, out)?;
+    shellcraft_core::proc::set_private_mode(&tmp);
     fs::rename(&tmp, file)
 }
 
@@ -181,16 +182,30 @@ fn segment_command(command: &str, cwd: &Path, cache_dir: &Path, sandbox: bool) -
         if Path::new("/usr/bin/sandbox-exec").is_file() {
             let home = std::env::var("HOME").unwrap_or_default();
             let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+            let canon_or_raw = |p: &Path| {
+                fs::canonicalize(p).unwrap_or_else(|_| {
+                    p.parent()
+                        .and_then(|par| fs::canonicalize(par).ok())
+                        .and_then(|cp| p.file_name().map(|n| cp.join(n)))
+                        .unwrap_or_else(|| p.to_path_buf())
+                })
+            };
+            let cache_canon = canon_or_raw(cache_dir);
             let mut profile =
                 String::from("(version 1)\n(allow default)\n(deny network*)\n(deny file-write*)\n");
             profile.push_str(&format!(
-                "(allow file-write* (subpath \"/tmp\") (subpath \"/private/tmp\") (subpath \"/dev\") (subpath \"{}\"))\n",
-                esc(&cache_dir.display().to_string())
+                "(allow file-write* (subpath \"/tmp\") (subpath \"/private/tmp\") (subpath \"/dev\") (subpath \"{}\") (subpath \"{}\"))\n",
+                esc(&cache_dir.display().to_string()),
+                esc(&cache_canon.display().to_string())
             ));
             if !home.is_empty() {
+                let home_canon = canon_or_raw(Path::new(&home));
                 for secret in [".ssh", ".aws", ".gnupg", ".kube"] {
-                    let p = esc(&format!("{home}/{secret}"));
-                    profile.push_str(&format!("(deny file-read* (subpath \"{p}\"))\n"));
+                    let raw_p = esc(&format!("{home}/{secret}"));
+                    let can_p = esc(&home_canon.join(secret).display().to_string());
+                    profile.push_str(&format!(
+                        "(deny file-read* (subpath \"{raw_p}\") (subpath \"{can_p}\"))\n"
+                    ));
                 }
             }
             let mut c = Command::new("/usr/bin/sandbox-exec");

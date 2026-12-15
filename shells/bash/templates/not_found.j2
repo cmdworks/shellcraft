@@ -8,7 +8,11 @@ if command -v shellcraft >/dev/null; then
   }
   fix() {
     local s ans
-    s=$(command shellcraft fix 2>/dev/null) || { echo "fix: no suggestion" >&2; return 1; }
+    if [ -n "${_sc_last_cmd-}" ]; then
+      s=$(command shellcraft fix --cmd "$_sc_last_cmd" --exit "${_sc_ec:-1}" 2>/dev/null || command shellcraft fix 2>/dev/null)
+    else
+      s=$(command shellcraft fix 2>/dev/null)
+    fi || { echo "fix: no suggestion" >&2; return 1; }
     printf 'fix: %s [y/N] ' "$s" >&2
     read -r ans
     case $ans in [yY]*) eval "$s" ;; esac

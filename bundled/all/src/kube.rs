@@ -49,13 +49,25 @@ fn kubeconfig_path(ctx: &Ctx) -> Option<PathBuf> {
 
 fn unquote(s: &str) -> &str {
     let s = s.trim();
-    if s.len() >= 2
-        && ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')))
-    {
-        &s[1..s.len() - 1]
-    } else {
-        s
+    if let Some(rest) = s.strip_prefix('"') {
+        if let Some(end) = rest.find('"') {
+            return &rest[..end];
+        }
     }
+    if let Some(rest) = s.strip_prefix('\'') {
+        if let Some(end) = rest.find('\'') {
+            return &rest[..end];
+        }
+    }
+    // Strip unquoted trailing YAML comment (`# ...`).
+    let mut prev_ws = false;
+    for (idx, ch) in s.char_indices() {
+        if ch == '#' && (idx == 0 || prev_ws) {
+            return s[..idx].trim_end();
+        }
+        prev_ws = ch.is_whitespace();
+    }
+    s
 }
 
 /// Extract `(current-context, optional namespace)` from a kubeconfig YAML file.
@@ -150,7 +162,16 @@ users: []
 
     #[test]
     fn parses_quoted_context_without_namespace() {
-        let yaml = "current-context: \"minikube\"\n";
+        let yaml = "current-context: \"minikube\" # local\n";
         assert_eq!(parse_kubeconfig(yaml), Some(("minikube".into(), None)));
+    }
+
+    #[test]
+    fn strips_inline_yaml_comments() {
+        let yaml = "current-context: prod-eu # primary\ncontexts:\n- name: prod-eu # ctx\n  context:\n    namespace: payments # team\n";
+        assert_eq!(
+            parse_kubeconfig(yaml),
+            Some(("prod-eu".into(), Some("payments".into())))
+        );
     }
 }

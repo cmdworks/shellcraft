@@ -17,6 +17,7 @@ if command -v shellcraft >/dev/null; then
     line=$(HISTTIMEFORMAT= builtin history 1)
     if [[ $line =~ ^[[:space:]]*([0-9]+)[[:space:]]+(.*)$ ]] && [ "${BASH_REMATCH[1]}" != "$_sc_hist_n" ]; then
       _sc_hist_n=${BASH_REMATCH[1]}
+      _sc_last_cmd=${BASH_REMATCH[2]}
 {%- if notify.min_duration_ms > 0 %}
       if [ "${_sc_ms:-0}" -ge {{ notify.min_duration_ms }} ]; then
         printf '\e]9;shellcraft: %.40s finished (exit %d, %ds)\a' "${BASH_REMATCH[2]}" "$ec" "$(( _sc_ms / 1000 ))"
@@ -154,15 +155,15 @@ if command -v shellcraft >/dev/null; then
 {%- if safety.confirm_dangerous %}
 {% raw %}  _sc_safe_check() {
     local b="$READLINE_LINE" hit=0
-    if [[ $b == *'rm -rf /'* || $b == *'rm -fr /'* || $b == *'rm -rf ~'* || $b == *'rm -rf \*'* \
+    if [[ $b == *'rm -rf /'* || $b == *'rm -fr /'* || $b == *'rm -rf ~'* || $b == *'rm -rf *'* \
        || $b == *'chmod -R 777 /'* || $b == *'dd '*'of=/dev/'* \
-       || ( $b == *'git push'* && ( $b == *' --force'* || $b == *' -f '* ) && ( $b == *' main'* || $b == *' master'* ) ) \
+       || ( $b == *'git push'* && ( $b == *' --force'* || $b == *' -f '* || $b == *' -f' ) && ( $b == *' main'* || $b == *' master'* ) ) \
        || ( ( $b == *'curl '* || $b == *'wget '* ) && ( $b == *'| sh'* || $b == *'| bash'* || $b == *'| zsh'* ) ) ]]; then
       hit=1
     fi{% endraw %}
-{%- for pat in safety.patterns %}
+{%- for pat in safety.patterns %}{%- if pat %}
     [[ $b == *{{ pat|q }}* ]] && hit=1
-{%- endfor %}
+{%- endif %}{%- endfor %}
 {% raw %}    if (( hit )); then
       local ans=""
       printf '\nshellcraft safety: dangerous command — press y to run, any other key to cancel: ' >/dev/tty

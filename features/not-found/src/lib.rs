@@ -100,14 +100,21 @@ const GIT_SUBCOMMANDS: &[&str] = &[
     "worktree",
 ];
 
+/// Split `s` into `(first_word, rest_including_leading_space)` without disturbing quotes or spacing.
+fn split_first_word(s: &str) -> (&str, &str) {
+    match s.find(char::is_whitespace) {
+        Some(idx) => (&s[..idx], &s[idx..]),
+        None => (s, ""),
+    }
+}
+
 /// Deterministically suggest a fixed command for a failed invocation (zero network, <2 ms).
 pub fn suggest_fix(cmd: &str, exit: i32, path: &str, git_branch: Option<&str>) -> Option<String> {
     let trimmed = cmd.trim();
     if trimmed.is_empty() {
         return None;
     }
-    let parts: Vec<&str> = trimmed.split_whitespace().collect();
-    let first = *parts.first()?;
+    let (first, rest) = split_first_word(trimmed);
 
     // Permission denied -> prepend sudo (unless already sudo)
     if exit == 126 && first != "sudo" {
@@ -115,37 +122,36 @@ pub fn suggest_fix(cmd: &str, exit: i32, path: &str, git_branch: Option<&str>) -
     }
 
     // `git push` without upstream -> `git push --set-upstream origin <branch>`
-    if first == "git" && parts.get(1) == Some(&"push") {
-        let has_upstream = parts.iter().any(|&p| p == "-u" || p == "--set-upstream");
-        if !has_upstream && parts.len() == 2 {
+    if first == "git" {
+        let after_git = rest.trim_start();
+        let (sub, after_sub) = split_first_word(after_git);
+        if sub == "push" && after_sub.trim().is_empty() {
             if let Some(b) = git_branch.filter(|b| !b.is_empty()) {
                 return Some(format!("git push --set-upstream origin {b}"));
             }
         }
-    }
-
-    // `git <typo>` -> closest known git subcommand
-    if first == "git" {
-        if let Some(&sub) = parts.get(1) {
-            if !sub.starts_with('-') && !GIT_SUBCOMMANDS.contains(&sub) {
-                let limit = (sub.chars().count() / 3).max(1);
-                if let Some(&best) = GIT_SUBCOMMANDS
-                    .iter()
-                    .min_by_key(|&&cand| distance(sub, cand))
-                    .filter(|&&cand| distance(sub, cand) <= limit)
-                {
-                    let mut fixed = vec!["git", best];
-                    fixed.extend_from_slice(&parts[2..]);
-                    return Some(fixed.join(" "));
-                }
+        // `git <typo>` -> closest known git subcommand (preserving all remaining args/quotes)
+        if !sub.is_empty() && !sub.starts_with('-') && !GIT_SUBCOMMANDS.contains(&sub) {
+            let limit = (sub.chars().count() / 3).max(1);
+            if let Some(&best) = GIT_SUBCOMMANDS
+                .iter()
+                .min_by_key(|&&cand| distance(sub, cand))
+                .filter(|&&cand| distance(sub, cand) <= limit)
+            {
+                return Some(format!("git {best}{after_sub}"));
             }
         }
     }
 
-    // `cd <missing>` -> `mkdir -p <dir> && cd <dir>` when it is a single relative target
-    if first == "cd" && parts.len() == 2 {
-        let target = parts[1];
-        if !target.starts_with('-') && !std::path::Path::new(target).exists() {
+    // `cd <missing>` -> `mkdir -p <dir> && cd <dir>` for a single safe non-tilde path
+    if first == "cd" {
+        let target = rest.trim();
+        let safe_target = !target.is_empty()
+            && !target.starts_with('-')
+            && !target.starts_with('~')
+            && !target.contains(char::is_whitespace)
+            && !target.contains([';', '&', '|', '`', '$', '(', ')', '<', '>', '\'', '"']);
+        if safe_target && !std::path::Path::new(target).exists() {
             return Some(format!("mkdir -p {target} && cd {target}"));
         }
     }
@@ -153,9 +159,7 @@ pub fn suggest_fix(cmd: &str, exit: i32, path: &str, git_branch: Option<&str>) -
     // Command not found (or first word not in PATH) -> closest executable in PATH
     if exit == 127 || !path_has(first, path) {
         if let Some(replacement) = closest(first, path, 1).into_iter().next() {
-            let mut fixed = vec![replacement.as_str()];
-            fixed.extend_from_slice(&parts[1..]);
-            return Some(fixed.join(" "));
+            return Some(format!("{replacement}{rest}"));
         }
     }
     None
@@ -269,6 +273,12 @@ mod tests {
             suggest_fix("git stauts -s", 1, "", None).as_deref(),
             Some("git status -s")
         );
+        assert_eq!(
+            suggest_fix("git comit -m \"a  b\"", 1, "", None).as_deref(),
+            Some("git commit -m \"a  b\"")
+        );
+        assert_eq!(suggest_fix("cd ~/somewhere", 1, "", None), None);
+        assert_eq!(suggest_fix("cd foo;evil", 1, "", None), None);
         assert_eq!(
             suggest_fix("cd /nonexistent-sc-dir-xyz", 1, "", None).as_deref(),
             Some("mkdir -p /nonexistent-sc-dir-xyz && cd /nonexistent-sc-dir-xyz")

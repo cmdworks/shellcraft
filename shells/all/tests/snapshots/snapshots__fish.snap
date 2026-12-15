@@ -61,6 +61,7 @@ functions -e _sc_cached_init
 if command -q shellcraft
   function _sc_hist_post --on-event fish_postexec
     set -l ec $status
+    set -g _sc_ec $ec
     command shellcraft hist add --exit $ec --duration $CMD_DURATION --cwd $PWD -- $argv[1] >/dev/null 2>&1 &
     disown 2>/dev/null
   end
@@ -237,7 +238,9 @@ if command -q shellcraft
   end
   function fix
     set -l last $history[1]
-    set -l s (command shellcraft fix --cmd "$last" 2>/dev/null; or command shellcraft fix 2>/dev/null); or begin
+    set -l ec 1
+    test -n "$_sc_ec"; and set ec $_sc_ec
+    set -l s (command shellcraft fix --cmd "$last" --exit "$ec" 2>/dev/null; or command shellcraft fix 2>/dev/null); or begin
       echo "fix: no suggestion for: $last" >&2; return 1
     end
     commandline -r -- "$s"

@@ -112,15 +112,20 @@ fn file() -> Result<PathBuf> {
     Ok(dir.join("history.db"))
 }
 
-fn run_query(f: &Filter, db: &Db) -> Result<Vec<Record>> {
-    let cwd = f
-        .here
-        .then(|| {
+/// Current directory matching what shell hooks record (`$PWD` first, then `current_dir()`).
+fn current_cwd() -> Option<String> {
+    std::env::var("PWD")
+        .ok()
+        .filter(|p| !p.is_empty())
+        .or_else(|| {
             std::env::current_dir()
                 .ok()
                 .map(|p| p.to_string_lossy().into_owned())
         })
-        .flatten();
+}
+
+fn run_query(f: &Filter, db: &Db) -> Result<Vec<Record>> {
+    let cwd = f.here.then(current_cwd).flatten();
     db.search(&Query {
         terms: &f.terms,
         cwd: cwd.as_deref(),
@@ -211,13 +216,7 @@ pub fn run(cmd: HistCmd) -> Result<()> {
             Ok(())
         }
         HistCmd::Stats { slow, failed, here } => {
-            let cwd = here
-                .then(|| {
-                    std::env::current_dir()
-                        .ok()
-                        .map(|p| p.to_string_lossy().into_owned())
-                })
-                .flatten();
+            let cwd = here.then(current_cwd).flatten();
             let (total, failed_n, top) =
                 Db::open(&path)?.stats_filtered(cwd.as_deref(), slow, failed)?;
             println!("commands: {total}  failed: {failed_n}");

@@ -499,7 +499,7 @@ if command -v shellcraft >/dev/null; then
   }
   fix() {
     local last=${$(fc -ln -1)# } s
-    s=$(command shellcraft fix --cmd "$last" --exit "${_sc_last_status:-1}" 2>/dev/null || command shellcraft fix 2>/dev/null) || { echo "fix: no suggestion for: $last" >&2; return 1; }
+    s=$(command shellcraft fix --cmd "$last" --exit "${_sc_ec:-1}" 2>/dev/null || command shellcraft fix 2>/dev/null) || { echo "fix: no suggestion for: $last" >&2; return 1; }
     print -z -- "$s"
   }
 fi

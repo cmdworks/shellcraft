@@ -77,20 +77,31 @@ fn store_path() -> Result<PathBuf> {
     Ok(dir.join("env-allow.tsv"))
 }
 
+fn safe_filename(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != ".."
+}
+
 fn configured_files(config_path: &Path) -> Vec<String> {
     let cached = paths::cache_dir(|k| std::env::var(k).ok())
         .and_then(|c| cache::load(&c.join("config.bin"), config_path));
     let cfg = cached
         .or_else(|| {
-            fs::read_to_string(config_path)
-                .ok()
-                .and_then(|t| Config::from_toml(&t).ok())
+            let base = fs::read_to_string(config_path).ok()?;
+            let local =
+                fs::read_to_string(config_path.with_file_name("shellcraft.local.toml")).ok();
+            Config::from_toml_with_overlay(&base, local.as_deref()).ok()
         })
         .unwrap_or_default();
-    if cfg.env_loader.files.is_empty() {
+    let files: Vec<String> = cfg
+        .env_loader
+        .files
+        .into_iter()
+        .filter(|f| safe_filename(f))
+        .collect();
+    if files.is_empty() {
         vec![".shellenv".to_string()]
     } else {
-        cfg.env_loader.files
+        files
     }
 }
 
@@ -431,10 +442,11 @@ pub fn run(config_path: &Path, cmd: EnvCmd) -> Result<()> {
             let Some(kind) = ShellKind::parse(&shell) else {
                 bail!("unknown shell `{shell}` (expected zsh, bash, fish, nu, or pwsh)");
             };
-            let base = match dir {
+            let base_raw = match dir {
                 Some(d) => d,
                 None => std::env::current_dir()?,
             };
+            let base = fs::canonicalize(&base_raw).unwrap_or(base_raw);
             let prev_file = std::env::var(VAR_FILE).unwrap_or_default();
             let prev_hash = std::env::var(VAR_HASH).unwrap_or_default();
             let prev_diff = parse_diff(&std::env::var(VAR_DIFF).unwrap_or_default());
@@ -561,5 +573,15 @@ IFS=:
             "set -gx FOO 'a b'"
         );
         assert_eq!(format_unset(ShellKind::Fish, "FOO"), "set -e FOO");
+    }
+
+    #[test]
+    fn rejects_path_traversal_filenames() {
+        assert!(safe_filename(".shellenv"));
+        assert!(safe_filename(".env"));
+        assert!(!safe_filename("../evil"));
+        assert!(!safe_filename("a/b"));
+        assert!(!safe_filename(".."));
+        assert!(!safe_filename(""));
     }
 }

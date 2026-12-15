@@ -129,6 +129,7 @@ if command -v shellcraft >/dev/null; then
     line=$(HISTTIMEFORMAT= builtin history 1)
     if [[ $line =~ ^[[:space:]]*([0-9]+)[[:space:]]+(.*)$ ]] && [ "${BASH_REMATCH[1]}" != "$_sc_hist_n" ]; then
       _sc_hist_n=${BASH_REMATCH[1]}
+      _sc_last_cmd=${BASH_REMATCH[2]}
       ( command shellcraft hist add --exit "$ec" --duration "${_sc_ms:-0}" --cwd "$PWD" -- "${BASH_REMATCH[2]}" >/dev/null 2>&1 & )
     fi
     return "$ec"
@@ -281,7 +282,11 @@ if command -v shellcraft >/dev/null; then
   }
   fix() {
     local s ans
-    s=$(command shellcraft fix 2>/dev/null) || { echo "fix: no suggestion" >&2; return 1; }
+    if [ -n "${_sc_last_cmd-}" ]; then
+      s=$(command shellcraft fix --cmd "$_sc_last_cmd" --exit "${_sc_ec:-1}" 2>/dev/null || command shellcraft fix 2>/dev/null)
+    else
+      s=$(command shellcraft fix 2>/dev/null)
+    fi || { echo "fix: no suggestion" >&2; return 1; }
     printf 'fix: %s [y/N] ' "$s" >&2
     read -r ans
     case $ans in [yY]*) eval "$s" ;; esac

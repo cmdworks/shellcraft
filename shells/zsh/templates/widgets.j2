@@ -35,15 +35,15 @@ fi
 {% raw %}# --- safety guard: ask before running high-blast-radius commands ---
 _sc_safe_accept() {
   local b="$BUFFER" hit=0
-  if [[ $b == *'rm -rf /'* || $b == *'rm -fr /'* || $b == *'rm -rf ~'* || $b == *'rm -rf \*'* \
+  if [[ $b == *'rm -rf /'* || $b == *'rm -fr /'* || $b == *'rm -rf ~'* || $b == *'rm -rf *'* \
      || $b == *'chmod -R 777 /'* || $b == *'dd '*'of=/dev/'* \
-     || ( $b == *'git push'* && ( $b == *' --force'* || $b == *' -f '* ) && ( $b == *' main'* || $b == *' master'* ) ) \
+     || ( $b == *'git push'* && ( $b == *' --force'* || $b == *' -f '* || $b == *' -f' ) && ( $b == *' main'* || $b == *' master'* ) ) \
      || ( ( $b == *'curl '* || $b == *'wget '* ) && ( $b == *'| sh'* || $b == *'| bash'* || $b == *'| zsh'* ) ) ]]; then
     hit=1
   fi{% endraw %}
-{%- for pat in safety.patterns %}
+{%- for pat in safety.patterns %}{%- if pat %}
   [[ $b == *{{ pat|q }}* ]] && hit=1
-{%- endfor %}
+{%- endif %}{%- endfor %}
 {% raw %}  if (( hit )); then
     local ans=""
     zle -M "shellcraft safety: dangerous command — press y to run, any other key to cancel"
