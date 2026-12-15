@@ -221,12 +221,25 @@ impl Default for CompletionSection {
     }
 }
 
-/// `[safety]` section: optional pre-exec guard for destructive commands.
+/// `[safety]` section: optional pre-exec guard and OS-native segment sandboxing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct SafetySection {
     /// Ask for confirmation before running high-blast-radius commands (`rm -rf /`, `curl | sh`, ...).
     pub confirm_dangerous: bool,
+    /// Run external prompt segment processes under OS-native read-only sandboxing (`sandbox-exec`
+    /// on macOS, `bwrap` on Linux when installed): no network, no writes outside cache/tmp, no
+    /// access to `~/.ssh`, `~/.aws`, `~/.gnupg` or `~/.kube`.
+    pub sandbox_segments: bool,
+}
+
+/// `[env_loader]` section: trust-approved per-directory `.env` loading on `cd`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct EnvLoaderSection {
+    /// Automatically export variables from an approved `.env` file when entering a directory
+    /// (`shellcraft env allow`).
+    pub auto: bool,
 }
 
 /// `[notify]` section: terminal notifications when a long-running command finishes.
@@ -250,6 +263,7 @@ pub struct Config {
     pub suggest: SuggestSection,
     pub completion: CompletionSection,
     pub safety: SafetySection,
+    pub env_loader: EnvLoaderSection,
     pub notify: NotifySection,
     pub registry: RegistrySection,
     /// Per-plugin settings, `[plugin.<name>]`.

@@ -226,8 +226,13 @@ pub fn run(cmd: PluginCmd, host: &Host) -> Result<()> {
                             .unwrap_or(exe),
                         None => exe,
                     };
-                    shellcraft_plugin::external::refresh(&name, &exe, &dir, &cache_dir)
-                        .with_context(|| format!("running {exe}"))
+                    let sandbox = cfg.safety.sandbox_segments
+                        || std::env::var_os("SHELLCRAFT_SANDBOX")
+                            .is_some_and(|v| !v.is_empty() && v != "0");
+                    shellcraft_plugin::external::refresh_with_sandbox(
+                        &name, &exe, &dir, &cache_dir, sandbox,
+                    )
+                    .with_context(|| format!("running {exe}"))
                 }
                 other => bail!("unknown refresh kind `{other}`"),
             }

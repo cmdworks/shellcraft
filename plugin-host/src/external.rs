@@ -152,10 +152,99 @@ pub fn baked_segments(row: &crate::store::Baked, ctx: &Ctx) -> Vec<Segment> {
     segments(&format!("{}.{}", row.plugin, row.id), row.ttl_ms, ctx)
 }
 
+/// Name of the OS-native sandbox wrapper available on this machine, if any.
+pub fn sandbox_backend() -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    {
+        Path::new("/usr/bin/sandbox-exec")
+            .is_file()
+            .then_some("sandbox-exec")
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let path = std::env::var_os("PATH")?;
+        std::env::split_paths(&path)
+            .any(|d| d.join("bwrap").is_file())
+            .then_some("bwrap")
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        None
+    }
+}
+
+/// Build a `Command` for `command`, optionally wrapped in an OS-native read-only sandbox
+/// (`sandbox-exec` on macOS, `bwrap` on Linux) that blocks network and sensitive home folders.
+fn segment_command(command: &str, cwd: &Path, cache_dir: &Path, sandbox: bool) -> Command {
+    if sandbox {
+        #[cfg(target_os = "macos")]
+        if Path::new("/usr/bin/sandbox-exec").is_file() {
+            let home = std::env::var("HOME").unwrap_or_default();
+            let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+            let mut profile =
+                String::from("(version 1)\n(allow default)\n(deny network*)\n(deny file-write*)\n");
+            profile.push_str(&format!(
+                "(allow file-write* (subpath \"/tmp\") (subpath \"/private/tmp\") (subpath \"/dev\") (subpath \"{}\"))\n",
+                esc(&cache_dir.display().to_string())
+            ));
+            if !home.is_empty() {
+                for secret in [".ssh", ".aws", ".gnupg", ".kube"] {
+                    let p = esc(&format!("{home}/{secret}"));
+                    profile.push_str(&format!("(deny file-read* (subpath \"{p}\"))\n"));
+                }
+            }
+            let mut c = Command::new("/usr/bin/sandbox-exec");
+            c.args(["-p", &profile, command]).current_dir(cwd);
+            return c;
+        }
+        #[cfg(target_os = "linux")]
+        if sandbox_backend() == Some("bwrap") {
+            let mut c = Command::new("bwrap");
+            c.args([
+                "--unshare-net",
+                "--ro-bind",
+                "/",
+                "/",
+                "--dev",
+                "/dev",
+                "--proc",
+                "/proc",
+                "--tmpfs",
+                "/tmp",
+            ]);
+            if let Ok(home) = std::env::var("HOME") {
+                for secret in [".ssh", ".aws", ".gnupg", ".kube"] {
+                    let p = PathBuf::from(&home).join(secret);
+                    if p.is_dir() {
+                        c.arg("--tmpfs").arg(p);
+                    }
+                }
+            }
+            c.arg("--").arg(command).current_dir(cwd);
+            return c;
+        }
+        let _ = cache_dir;
+    }
+    let mut c = Command::new(command);
+    c.current_dir(cwd);
+    c
+}
+
 /// Run `command` in `cwd` (2 s limit) and store its first output line for the prompt.
 pub fn refresh(name: &str, command: &str, cwd: &Path, cache_dir: &Path) -> std::io::Result<()> {
-    let mut child = Command::new(command)
-        .current_dir(cwd)
+    let sandbox = std::env::var_os("SHELLCRAFT_SANDBOX").is_some_and(|v| !v.is_empty() && v != "0");
+    refresh_with_sandbox(name, command, cwd, cache_dir, sandbox)
+}
+
+/// Like [`refresh`], explicitly controlling OS-native read-only sandboxing.
+pub fn refresh_with_sandbox(
+    name: &str,
+    command: &str,
+    cwd: &Path,
+    cache_dir: &Path,
+    sandbox: bool,
+) -> std::io::Result<()> {
+    let mut child = segment_command(command, cwd, cache_dir, sandbox)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -271,6 +360,35 @@ mod tests {
         );
         // a missing executable is an error, not a panic
         assert!(refresh("bad", "/no/such/exe", &root, &cache).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sandbox_refresh_runs_clean_segment() {
+        let root = std::env::temp_dir().join(format!("sc-ext-sb-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("mkdir");
+        let exe = root.join("seg");
+        fs::write(&exe, "#!/bin/sh\necho '[ok] sandboxed'\n").expect("write");
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).expect("chmod");
+        let cache = root.join("cache");
+        refresh_with_sandbox("sb", exe.to_str().expect("utf8"), &root, &cache, true)
+            .expect("sandboxed refresh");
+        let env = |k: &str| (k == "SHELLCRAFT_NO_BG").then(|| "1".to_string());
+        let none = |_: &str| None;
+        let ctx = Ctx {
+            cwd: &root,
+            home: None,
+            cache_dir: Some(&cache),
+            env: &env,
+            opt: &none,
+        };
+        assert_eq!(
+            segments("sb", 60_000, &ctx),
+            vec![Segment::new("sandboxed", Tone::Ok)]
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(sandbox_backend(), Some("sandbox-exec"));
         let _ = fs::remove_dir_all(&root);
     }
 }

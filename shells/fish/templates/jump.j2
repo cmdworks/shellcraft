@@ -5,6 +5,9 @@ if command -q shellcraft
 {%- if "cd" in hook_events %}
     command shellcraft hook cd >/dev/null 2>&1 &
 {%- endif %}
+{%- if env_loader.auto %}
+    test -f .env; and command shellcraft env export --shell fish | source
+{%- endif %}
   end
   function j
     if test (count $argv) -eq 0

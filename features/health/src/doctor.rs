@@ -228,6 +228,12 @@ pub fn run(config_path: &Path, args: DoctorArgs) -> Result<()> {
             }
         }
     }
+    if cfg.safety.sandbox_segments {
+        match shellcraft_plugin::external::sandbox_backend() {
+            Some(backend) => r.ok(&format!("segment sandbox active ({backend})")),
+            None => r.warn("safety.sandbox_segments is enabled but no sandbox backend (sandbox-exec or bwrap) was found"),
+        }
+    }
     finish(r)
 }
 

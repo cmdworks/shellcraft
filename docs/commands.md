@@ -40,6 +40,8 @@ Install flags for tools: `--dry-run`, `--native` (download a checksummed release
 | `theme [name]` | list themes or switch one (recolours prompt, fzf, bat, `LS_COLORS` and shell highlighting) |
 | `alias [list\|add\|remove]` | list, add or remove aliases in `shellcraft.toml` and re-apply |
 | `snip [list\|add\|remove\|pick]` | save, list, remove or fuzzy-pick reusable command snippets |
+| `env allow\|deny\|status\|export` | trust-approved per-directory `.env` loader (SHA-256 verified; optional `[env_loader] auto = true`) |
+| `fix [--cmd CMD] [--exit N]` | deterministic recovery suggestion for the last failed command (typos, `sudo`, `git push --set-upstream`, missing `cd` target) |
 | `cheat [topic]` | cheat sheets (`shellcraft` is built in, the rest come from the `cheats` plugin) |
 | `pick [--query Q] [--filter Q] [--preview CMD]` | streaming fuzzy picker for lines on stdin with optional preview pane |
 | `files [path] [--dirs]` | list files or directories, honouring `.gitignore` |

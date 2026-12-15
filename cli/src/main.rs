@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use setup::{alias, apply, init, snip, theme, uninstall, wizard};
+use setup::{alias, apply, env_loader, init, snip, theme, uninstall, wizard};
 use shellcraft_core::paths;
 use shellcraft_plugins_cli::{Host, PluginCmd, RegistryCmd};
 
@@ -67,6 +67,20 @@ enum Command {
     Snip {
         #[command(subcommand)]
         cmd: Option<snip::SnipCmd>,
+    },
+    /// Trust-approved per-directory `.env` loader (allow, deny, status, export)
+    Env {
+        #[command(subcommand)]
+        cmd: env_loader::EnvCmd,
+    },
+    /// Suggest a corrected command for the last failed command (or `--cmd`)
+    Fix {
+        /// Command line to fix (defaults to the most recent failed command in history)
+        #[arg(long)]
+        cmd: Option<String>,
+        /// Exit code of `--cmd` (default 1; ignored when reading from history)
+        #[arg(long, default_value_t = 1)]
+        exit: i32,
     },
     /// Print the closest command names in PATH (command-not-found and `fix` use this)
     Suggest(shellcraft_not_found::SuggestArgs),
@@ -288,6 +302,39 @@ fn run_tui() -> Result<()> {
     })
 }
 
+fn run_fix(cmd: Option<String>, exit: i32) -> Result<()> {
+    let (target_cmd, target_exit) = match cmd {
+        Some(c) => (c, exit),
+        None => {
+            let dir = paths::data_dir(|k| std::env::var(k).ok())
+                .context("cannot locate data dir: set HOME")?;
+            let db = shellcraft_history::db::Db::open(&dir.join("history.db"))?;
+            let recent = db.search(&shellcraft_history::db::Query {
+                limit: 20,
+                ..Default::default()
+            })?;
+            let Some(failed) = recent
+                .into_iter()
+                .find(|r| r.exit != 0 && !r.command.trim_start().starts_with("shellcraft fix"))
+            else {
+                anyhow::bail!("no failed command found in history");
+            };
+            (failed.command, failed.exit)
+        }
+    };
+    let path = std::env::var("PATH").unwrap_or_default();
+    let branch = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| shellcraft_bundled_git::git_branch(&cwd));
+    let Some(fixed) =
+        shellcraft_not_found::suggest_fix(&target_cmd, target_exit, &path, branch.as_deref())
+    else {
+        anyhow::bail!("no fix suggested for: {target_cmd}");
+    };
+    println!("{fixed}");
+    Ok(())
+}
+
 fn main() -> Result<()> {
     quiet_broken_pipe();
     // no arguments on a terminal opens the manager; `--help` and every other form are unchanged
@@ -316,6 +363,8 @@ fn main() -> Result<()> {
         Command::Theme { name, shell } => theme::run(&config_path()?, name, shell.as_deref()),
         Command::Alias { cmd } => alias::run(&config_path()?, cmd),
         Command::Snip { cmd } => snip::run(cmd),
+        Command::Env { cmd } => env_loader::run(cmd),
+        Command::Fix { cmd, exit } => run_fix(cmd, exit),
         Command::Suggest(a) => shellcraft_not_found::run(a),
         Command::Install(a) => with_host(&builtin_commands(), true, |h| {
             let rest = if a.names.is_empty() {

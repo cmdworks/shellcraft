@@ -2,6 +2,7 @@
 
 pub mod alias;
 pub mod apply;
+pub mod env_loader;
 pub mod init;
 pub mod snip;
 pub mod theme;

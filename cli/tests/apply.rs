@@ -388,4 +388,88 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
         .success());
     assert!(text(&e.run(&["snip", "list"]).stdout).contains("docker logs -f app"));
     assert!(e.run(&["snip", "remove", "logs"]).status.success());
+
+    // trust-approved `.env` loader
+    let proj = e.dir.join("proj");
+    std::fs::create_dir_all(&proj).expect("mkdir proj");
+    let dotenv = proj.join(".env");
+    std::fs::write(
+        &dotenv,
+        "APP_MODE=prod\nLD_PRELOAD=/tmp/bad.so\nGREET='hi there'\n",
+    )
+    .expect("write .env");
+    let unapproved = e.run(&[
+        "env",
+        "export",
+        "--shell",
+        "zsh",
+        &proj.display().to_string(),
+    ]);
+    assert!(unapproved.status.success());
+    assert!(text(&unapproved.stdout).trim().is_empty());
+    assert!(text(&unapproved.stderr).contains("not allowed"));
+
+    assert!(e
+        .run(&["env", "allow", &dotenv.display().to_string()])
+        .status
+        .success());
+    let approved = e.run(&[
+        "env",
+        "export",
+        "--shell",
+        "zsh",
+        &proj.display().to_string(),
+    ]);
+    let out = text(&approved.stdout);
+    assert!(out.contains("export APP_MODE='prod'"), "got:\n{out}");
+    assert!(out.contains("export GREET='hi there'"), "got:\n{out}");
+    assert!(!out.contains("LD_PRELOAD"));
+
+    // modifying `.env` invalidates approval until re-allowed
+    std::fs::write(&dotenv, "APP_MODE=staging\n").expect("modify .env");
+    let modified = e.run(&[
+        "env",
+        "export",
+        "--shell",
+        "zsh",
+        &proj.display().to_string(),
+    ]);
+    assert!(text(&modified.stdout).trim().is_empty());
+    assert!(text(&modified.stderr).contains("changed since allow"));
+    assert!(e
+        .run(&["env", "deny", &dotenv.display().to_string()])
+        .status
+        .success());
+
+    // deterministic command recovery (`fix`)
+    let fixed = e.run(&["fix", "--cmd", "git stauts -s", "--exit", "1"]);
+    assert!(fixed.status.success());
+    assert_eq!(text(&fixed.stdout).trim(), "git status -s");
+
+    // `[env_loader] auto = true` + `[safety] sandbox_segments = true` syntax checks across shells
+    std::fs::write(
+        e.cfg(),
+        "[env_loader]\nauto = true\n[safety]\nsandbox_segments = true\n",
+    )
+    .expect("write env_loader config");
+    for (sh, ext) in [
+        ("zsh", "init.zsh"),
+        ("bash", "init.bash"),
+        ("fish", "init.fish"),
+    ] {
+        assert!(e.run(&["apply", "--shell", sh]).status.success());
+        let script = e.dir.join("cache/shellcraft").join(ext);
+        let body = std::fs::read_to_string(&script).expect("read script");
+        assert!(body.contains("shellcraft env export --shell"));
+        if Command::new(sh).arg("--version").output().is_ok() {
+            assert!(
+                Command::new(sh)
+                    .args(["-n", &script.display().to_string()])
+                    .status()
+                    .expect("syntax check")
+                    .success(),
+                "{sh} -n failed on env_loader script"
+            );
+        }
+    }
 }

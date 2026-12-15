@@ -14,7 +14,9 @@ path = "src/main.rs"
 anyhow = { workspace = true }
 clap = { workspace = true }
 clap_complete = { workspace = true }
+sha2 = { workspace = true }
 shellcraft-bundled = { workspace = true }
+shellcraft-bundled-git = { workspace = true }
 shellcraft-complete = { workspace = true }
 shellcraft-core = { workspace = true }
 shellcraft-coreutils = { workspace = true, optional = true }
@@ -38,9 +40,6 @@ default = ["tui", "installer", "coreutils"]
 tui = ["dep:shellcraft-tui"]
 installer = ["dep:shellcraft-installer"]
 coreutils = ["dep:shellcraft-coreutils"]
-
-[dev-dependencies]
-sha2 = { workspace = true }
 
 [lints]
 workspace = true
