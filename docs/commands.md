@@ -40,11 +40,11 @@ Install flags for tools: `--dry-run`, `--native` (download a checksummed release
 | `theme [name]` | list themes or switch one (recolours prompt, fzf, bat, `LS_COLORS` and shell highlighting) |
 | `alias [list\|add\|remove]` | list, add or remove aliases in `shellcraft.toml` and re-apply (`[shell] alias_hints = true` reminds you when an alias exists) |
 | `snip [list\|add\|remove\|pick]` | save, list, remove or fuzzy-pick reusable command snippets with `{{var}}` / `{{var:default}}` placeholders (`Alt-S` in zsh/bash/fish) |
-| `tasks [--list\|--run]` | zero-subprocess project task picker (`package.json`, `Makefile`, `justfile`, `Cargo.toml`; `Alt-T` in zsh/bash/fish) |
-| `ssh [--list\|--print]` | fuzzy-pick an SSH host from `~/.ssh/config` (and `Include`s) and connect |
-| `git-pick [branches\|commits\|stashes] [--print]` | fuzzy-pick Git branches, commits, or stashes (`Alt-G` in zsh/bash/fish) |
-| `kill [-s SIG] [--print]` | fuzzy-pick a running process and send a signal |
-| `copy [file] [--pwd]` | copy stdin, a file, or `$PWD` to the system clipboard (with OSC 52 over SSH; shell helpers `copypath`, `copyfile`) |
+| `tasks [--list\|--run]` *(official `tasks` plugin)* | project task picker (`package.json`, `Makefile`, `justfile`, `Cargo.toml`; `Alt-T` in zsh/bash/fish) |
+| `ssh [--list\|--print]` *(official `ssh-pick` plugin)* | fuzzy-pick an SSH host from `~/.ssh/config` and connect |
+| `git-pick [--checkout\|--commits]` *(official `git-pick` plugin)* | fuzzy-pick Git branches or commits (`Alt-G` in zsh/bash/fish) |
+| `kill [-s SIG \| -9]` *(official `kill-pick` plugin)* | fuzzy-pick a running process and send a signal |
+| `copy [file] [--pwd]` | copy stdin, a file, or `$PWD` to the system clipboard (with OSC 52 over SSH; `copypath`/`copyfile` via `shell-helpers` plugin) |
 | `sandbox [--net] [--rw DIR]... -- <cmd>` | run any command inside an OS-native read-only sandbox (macOS `sandbox-exec` / Linux `bwrap`, hiding `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`) |
 | `env allow\|deny\|status\|list\|export` | direnv-style trust-approved per-directory `.shellenv` loader (SHA-256 verified, upward search, `PATH_ADD`, clean enter/leave restore/unset; optional `[env_loader] auto = true`, `files = [".shellenv"]`) |
 | `fix [--cmd CMD] [--exit N]` | deterministic recovery suggestion for the last failed command (wired into the `fix` shell function in zsh/bash/fish) |

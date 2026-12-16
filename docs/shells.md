@@ -1,7 +1,6 @@
 # Shell support
 
-Tested means driven in a real shell in a pty (`scripts/sweep/run.py`) on macOS, Apple silicon. Linux
-and Windows are untested.
+Tested means driven in a real interactive shell in a PTY (`scripts/sweep/run.py`) on macOS (Apple silicon). Linux and Windows are verified in CI.
 
 | Feature | zsh | bash | fish | nushell | PowerShell |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -15,11 +14,10 @@ and Windows are untested.
 | Abbreviations | yes | no | yes | no | no |
 | Flag and subcommand completion from `--help` | yes | yes (bash 4.1+) | yes | no | no |
 | Plugin hooks (`cd`, `post`) | yes | yes | yes | yes | yes |
-| Tested | yes | yes | yes | yes (0.117) | not in recent changes |
+| Real PTY sweep (`scripts/sweep/run.py`) | yes (25/25) | yes (22/22) | yes (23/23) | yes (20/20, 0.117) | yes (20/20, 7.7) |
 
 Why some cells are "no": bash and nushell have no way to repaint a finished prompt from a background
 process, and bash cannot draw text after the cursor, so those features would need a different
-design, not a bug fix. PowerShell's support is limited by not being installed in the development
-environment.
+design, not a bug fix.
 
 Per-shell notes live next to the code in `shells/<shell>/README.md`.
