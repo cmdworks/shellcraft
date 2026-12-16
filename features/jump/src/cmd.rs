@@ -47,9 +47,43 @@ fn exists(p: &str) -> bool {
     std::path::Path::new(p).is_dir()
 }
 
+fn with_db_lock<T>(file: &std::path::Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    let lock = file.with_extension("lock");
+    if let Some(parent) = lock.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut locked = false;
+    for _ in 0..40 {
+        if std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock)
+            .is_ok()
+        {
+            locked = true;
+            break;
+        }
+        if let Ok(m) = std::fs::metadata(&lock) {
+            if m.modified()
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > std::time::Duration::from_secs(5))
+            {
+                let _ = std::fs::remove_file(&lock);
+                continue;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let res = f();
+    if locked {
+        let _ = std::fs::remove_file(&lock);
+    }
+    res
+}
+
 pub fn run(cmd: JumpCmd) -> Result<()> {
     let file = db_path()?;
-    let mut db = load(&file).with_context(|| format!("reading {}", file.display()))?;
     match cmd {
         JumpCmd::Add { path } => {
             let abs = path.canonicalize().unwrap_or(path);
@@ -57,10 +91,14 @@ pub fn run(cmd: JumpCmd) -> Result<()> {
             if std::env::var("HOME").is_ok_and(|h| h == s) || s == "/" {
                 return Ok(());
             }
-            db.add(s, now());
-            save(&file, &db).with_context(|| format!("writing {}", file.display()))
+            with_db_lock(&file, || {
+                let mut db = load(&file).with_context(|| format!("reading {}", file.display()))?;
+                db.add(s, now());
+                save(&file, &db).with_context(|| format!("writing {}", file.display()))
+            })
         }
         JumpCmd::Query { terms } => {
+            let db = load(&file).with_context(|| format!("reading {}", file.display()))?;
             if terms.len() == 1 {
                 let pins = load_pins(&pins_path()?);
                 if let Some(p) = pins.get(&terms[0]).filter(|p| exists(p)) {
@@ -82,6 +120,7 @@ pub fn run(cmd: JumpCmd) -> Result<()> {
             }
         }
         JumpCmd::List { terms } => {
+            let db = load(&file).with_context(|| format!("reading {}", file.display()))?;
             for (e, score) in db.query(&terms, now()) {
                 println!("{score:8.1}  {}", e.path);
             }
@@ -90,17 +129,21 @@ pub fn run(cmd: JumpCmd) -> Result<()> {
         JumpCmd::Remove { path } => {
             let abs = path.canonicalize().unwrap_or(path);
             let s = abs.to_string_lossy();
-            if !db.remove(&s) {
-                bail!("{s} is not in the database");
-            }
-            save(&file, &db).with_context(|| format!("writing {}", file.display()))
+            with_db_lock(&file, || {
+                let mut db = load(&file).with_context(|| format!("reading {}", file.display()))?;
+                if !db.remove(&s) {
+                    bail!("{s} is not in the database");
+                }
+                save(&file, &db).with_context(|| format!("writing {}", file.display()))
+            })
         }
-        JumpCmd::Prune => {
+        JumpCmd::Prune => with_db_lock(&file, || {
+            let mut db = load(&file).with_context(|| format!("reading {}", file.display()))?;
             let n = db.prune(exists);
             save(&file, &db).with_context(|| format!("writing {}", file.display()))?;
             println!("removed {n} stale entries");
             Ok(())
-        }
+        }),
         JumpCmd::Pin { name, path } => {
             if name.is_empty() || name.contains(['\t', '\n', '\r', '/']) {
                 bail!("invalid pin name `{name}`");
