@@ -63,8 +63,9 @@ Reviewers aim to respond within a week. Squash noise before review.
 
 ## Licensing of contributions
 
-By contributing you agree that your contribution is licensed under the MIT license of this repository
-(inbound = outbound). Do not submit code you do not have the right to relicense.
+By contributing you agree that your contribution is licensed under the GNU GPL v3.0 (`GPL-3.0-or-later`)
+license of this repository (inbound = outbound), ensuring that all derivatives stay open source. Do not
+submit code you do not have the right to relicense.
 
 ## Conduct
 
