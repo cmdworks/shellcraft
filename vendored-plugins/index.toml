@@ -37,7 +37,7 @@ description = "Interactive Docker/Podman container picker for shell, logs, resta
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/docker-pick"
-hash = "2eaa8afc0cf419cbf9e877038cc7d6e33963c39d6948b9cfc3d4c7b1b23f5f81"
+hash = "1cfbe3406f1ede9f653f6af27fd52bb9a38642ea1b1e3ae24c341704b373e3ae"
 
 [[plugin]]
 name = "dracula"
@@ -53,7 +53,7 @@ description = "Fuzzy-pick GitHub pull requests and issues via `gh` (`shellcraft 
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/gh-pick"
-hash = "bed3424d6070dab04c33ff9988d57dc95f6699e61b63762b417b5d0b7741efe5"
+hash = "dc6ef1a50ec0955c4f5d31456886054f0252aeabc4fc1f71aa6a0f3f3df98eab"
 
 [[plugin]]
 name = "git-aliases"
@@ -189,7 +189,7 @@ description = "Interactive tmux session switcher, creator, and killer (`shellcra
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/tmux-pick"
-hash = "df004e07f8bef2f5b974771c610a039b71b8f9c2d3869c4bd0d02ee06a00d610"
+hash = "ac8cf155e990338b1451ccd36f1f684b31973185130a65ca4c6bb4ce04913d2c"
 
 [[plugin]]
 name = "tokyo-night"

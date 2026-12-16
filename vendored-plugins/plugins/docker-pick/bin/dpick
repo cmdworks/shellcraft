@@ -2,13 +2,6 @@
 # shellcraft dpick: fuzzy-pick a running Docker/Podman container (sh, logs, restart, stop).
 set -eu
 
-rt="docker"
-command -v docker >/dev/null 2>&1 || rt="podman"
-command -v "$rt" >/dev/null 2>&1 || {
-  printf 'neither docker nor podman found in PATH\n' >&2
-  exit 1
-}
-
 action="${1:-sh}"
 shift 2>/dev/null || true
 
@@ -23,6 +16,13 @@ case "$action" in
     exit 1
     ;;
 esac
+
+rt="docker"
+command -v docker >/dev/null 2>&1 || rt="podman"
+command -v "$rt" >/dev/null 2>&1 || {
+  printf 'neither docker nor podman found in PATH\n' >&2
+  exit 1
+}
 
 items=$("$rt" ps --format '{{.ID}}	{{.Names}} ({{.Image}}) {{.Status}}' 2>/dev/null) || {
   printf 'failed to list containers with %s\n' "$rt" >&2

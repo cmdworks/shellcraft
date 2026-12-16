@@ -2,13 +2,18 @@
 # shellcraft gh-pick: fuzzy-pick GitHub PRs or issues via `gh`.
 set -eu
 
+kind="${1:-pr}"
+shift 2>/dev/null || true
+
+if [ "$kind" = "--help" ] || [ "$kind" = "-h" ]; then
+  printf 'Usage: shellcraft gh-pick [pr|issue] [query]\n'
+  exit 0
+fi
+
 command -v gh >/dev/null 2>&1 || {
   printf 'gh CLI not found in PATH\n' >&2
   exit 1
 }
-
-kind="${1:-pr}"
-shift 2>/dev/null || true
 
 case "$kind" in
   pr|prs)

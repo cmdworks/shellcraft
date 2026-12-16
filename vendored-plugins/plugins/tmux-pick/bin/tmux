@@ -2,15 +2,15 @@
 # shellcraft tmux: fuzzy-pick and attach/switch to a tmux session (or create one).
 set -eu
 
-command -v tmux >/dev/null 2>&1 || {
-  printf 'tmux not found in PATH\n' >&2
-  exit 1
-}
-
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
   printf 'Usage: shellcraft tmux [query]\n'
   exit 0
 fi
+
+command -v tmux >/dev/null 2>&1 || {
+  printf 'tmux not found in PATH\n' >&2
+  exit 1
+}
 
 items=$(tmux list-sessions -F '#{session_name}	#{session_windows} windows #{?session_attached,(attached),}' 2>/dev/null || true)
 if [ -z "$items" ]; then
