@@ -19,6 +19,12 @@ fn quiet() -> bool {
     QUIET.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    fs::write(&tmp, content)?;
+    fs::rename(&tmp, path)
+}
+
 pub fn run(config_path: &Path, shell: Option<&str>, print: bool, wire_rc: bool) -> Result<()> {
     let text = fs::read_to_string(config_path).with_context(|| {
         format!(
@@ -49,7 +55,7 @@ pub fn run(config_path: &Path, shell: Option<&str>, print: bool, wire_rc: bool) 
         paths::cache_dir(env).context("cannot locate cache dir: set XDG_CACHE_HOME or HOME")?;
     fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let init = dir.join(format!("init.{}", shell.file_ext()));
-    fs::write(&init, &script).with_context(|| format!("writing {}", init.display()))?;
+    write_atomic(&init, &script).with_context(|| format!("writing {}", init.display()))?;
     if !quiet() {
         println!("wrote {}", init.display());
     }
@@ -76,7 +82,7 @@ pub fn run(config_path: &Path, shell: Option<&str>, print: bool, wire_rc: bool) 
             if other_init.is_file() {
                 let mut other_cfg = raw_cfg.clone();
                 if let Ok((other_script, _)) = generate(&mut other_cfg, other, config_path) {
-                    let _ = fs::write(&other_init, other_script);
+                    let _ = write_atomic(&other_init, &other_script);
                     if !quiet() {
                         println!("wrote {}", other_init.display());
                     }

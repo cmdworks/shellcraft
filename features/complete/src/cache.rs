@@ -39,10 +39,10 @@ pub(crate) fn write_cache(file: &Path, exe_mtime: i64, spec: Option<&Spec>) {
     let empty = Spec::default();
     let spec = spec.unwrap_or(&empty);
     for (n, d) in &spec.subcommands {
-        text.push_str(&format!("s\t{n}\t{}\n", d.replace('\t', " ")));
+        text.push_str(&format!("s\t{n}\t{}\n", d.replace(['\t', '\r', '\n'], " ")));
     }
     for (n, d) in &spec.flags {
-        text.push_str(&format!("f\t{n}\t{}\n", d.replace('\t', " ")));
+        text.push_str(&format!("f\t{n}\t{}\n", d.replace(['\t', '\r', '\n'], " ")));
     }
     let tmp = file.with_extension(format!("tmp{}", std::process::id()));
     if fs::write(&tmp, text).is_ok() {

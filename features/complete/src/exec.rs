@@ -24,7 +24,7 @@ pub(crate) const NEVER: &[&str] = &[
 /// Absolute path of `cmd` in `path`, if it is a plain executable in a directory only its owner
 /// or root can write to.
 pub fn resolve(cmd: &str, path: &str) -> Option<PathBuf> {
-    if cmd.contains('/') || cmd.is_empty() {
+    if cmd.contains(['/', '\\']) || cmd.is_empty() {
         return None; // relative or explicit paths are never run
     }
     for dir in std::env::split_paths(path).filter(|d| d.is_absolute()) {
@@ -67,27 +67,38 @@ pub(crate) fn run_help(exe: &Path, args: &[String], cwd: &Path) -> Option<String
         .stderr(Stdio::piped())
         .spawn()
         .ok()?;
-    if !wait_timeout(&mut child, Duration::from_secs(1), Duration::from_millis(5)).ok()? {
-        return None;
-    }
-    let mut text = String::new();
-    for mut s in [
+    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || -> String {
+            let Some(mut p) = pipe else {
+                return String::new();
+            };
+            let mut buf = Vec::new();
+            let _ = (&mut p).take(MAX_HELP_BYTES as u64).read_to_end(&mut buf);
+            let _ = std::io::copy(&mut p, &mut std::io::sink());
+            String::from_utf8_lossy(&buf).into_owned()
+        })
+    };
+    let t_out = drain(
         child
             .stdout
             .take()
-            .map(|s| Box::new(s) as Box<dyn std::io::Read>),
+            .map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+    );
+    let t_err = drain(
         child
             .stderr
             .take()
-            .map(|s| Box::new(s) as Box<dyn std::io::Read>),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        let mut buf = Vec::new();
-        let _ = std::io::Read::take(&mut s, MAX_HELP_BYTES as u64).read_to_end(&mut buf);
-        text.push_str(&String::from_utf8_lossy(&buf));
-        text.push('\n');
+            .map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+    );
+    let finished = wait_timeout(&mut child, Duration::from_secs(1), Duration::from_millis(5))
+        .ok()
+        .unwrap_or(false);
+    if !finished {
+        // Detach the pipe drain threads: if the killed process spawned a grandchild that inherited
+        // stdout/stderr, joining here would block until the grandchild exits.
+        return None;
     }
-    Some(text)
+    let out_s = t_out.join().unwrap_or_default();
+    let err_s = t_err.join().unwrap_or_default();
+    Some(format!("{out_s}\n{err_s}\n"))
 }

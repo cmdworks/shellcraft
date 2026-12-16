@@ -56,7 +56,8 @@ fn time_runs(make: impl Fn() -> Command, runs: u32) -> Result<Timings> {
 fn load(config_path: &Path) -> Result<Config> {
     let text = fs::read_to_string(config_path)
         .with_context(|| format!("reading {}", config_path.display()))?;
-    Ok(Config::from_toml(&text)?)
+    let local = fs::read_to_string(Config::local_override_path(config_path)).ok();
+    Ok(Config::from_toml_with_overlay(&text, local.as_deref())?)
 }
 
 /// Interactive shell with the user's real rc files.
@@ -70,29 +71,46 @@ fn wired(shell: Shell) -> Command {
     c
 }
 
+fn baseline_temp_dir(shell: Shell) -> Option<PathBuf> {
+    let pid = std::process::id();
+    match shell {
+        Shell::Zsh => Some(std::env::temp_dir().join(format!("shellcraft-empty-zdotdir-{pid}"))),
+        Shell::Fish => Some(std::env::temp_dir().join(format!("shellcraft-empty-fish-{pid}"))),
+        _ => None,
+    }
+}
+
 /// Interactive shell without the user's rc files. Global files (`/etc/zshrc`) still run, so the
 /// difference to [`wired`] is only the user's own setup.
 fn baseline(shell: Shell) -> Command {
     let mut c = Command::new(shell.name());
     match shell {
         Shell::Zsh => {
-            let empty = std::env::temp_dir().join("shellcraft-empty-zdotdir");
-            let _ = fs::create_dir_all(&empty);
-            // An empty .zshrc stops zsh from starting its new-user setup wizard.
-            let _ = fs::write(empty.join(".zshrc"), "");
-            c.args(["-i", "-c", "exit"]).env("ZDOTDIR", empty)
+            if let Some(empty) = baseline_temp_dir(shell) {
+                let _ = fs::create_dir_all(&empty);
+                // An empty .zshrc stops zsh from starting its new-user setup wizard.
+                let _ = fs::write(empty.join(".zshrc"), "");
+                c.args(["-i", "-c", "exit"]).env("ZDOTDIR", empty);
+            }
         }
         Shell::Fish => {
             // `--no-config` would also skip the system conf.d files (direnv, ...) that the real
             // run loads; an empty config dir skips only the user's own config.
-            let empty = std::env::temp_dir().join("shellcraft-empty-fish-config");
-            let _ = fs::create_dir_all(&empty);
-            c.args(["-i", "-c", "exit"]).env("XDG_CONFIG_HOME", empty)
+            if let Some(empty) = baseline_temp_dir(shell) {
+                let _ = fs::create_dir_all(&empty);
+                c.args(["-i", "-c", "exit"]).env("XDG_CONFIG_HOME", empty);
+            }
         }
-        Shell::Nushell => c.args(["--no-config-file", "--commands", "exit"]),
-        Shell::Pwsh => c.args(["-NoProfile", "-Command", "exit"]),
-        _ => c.args(["--norc", "--noprofile", "-i", "-c", "exit"]),
-    };
+        Shell::Nushell => {
+            c.args(["--no-config-file", "--commands", "exit"]);
+        }
+        Shell::Pwsh => {
+            c.args(["-NoProfile", "-Command", "exit"]);
+        }
+        _ => {
+            c.args(["--norc", "--noprofile", "-i", "-c", "exit"]);
+        }
+    }
     c
 }
 
@@ -121,7 +139,11 @@ pub fn bench(config_path: &Path, args: BenchArgs) -> Result<()> {
     let cfg = load(config_path)?;
     let shell = supported(pick_shell(shell, &cfg)?)?;
     let w = time_runs(|| wired(shell), runs)?;
-    let b = time_runs(|| baseline(shell), runs)?;
+    let b = time_runs(|| baseline(shell), runs);
+    if let Some(d) = baseline_temp_dir(shell) {
+        let _ = fs::remove_dir_all(d);
+    }
+    let b = b?;
     println!(
         "{} interactive startup, {} runs (after 1 warm-up), ms",
         shell.name(),
@@ -186,7 +208,11 @@ pub fn stats(config_path: &Path, args: StatsArgs) -> Result<()> {
 
     println!("\nSpeed (10 runs, ms)");
     let w = time_runs(|| wired(shell), 10)?;
-    let b = time_runs(|| baseline(shell), 10)?;
+    let b = time_runs(|| baseline(shell), 10);
+    if let Some(d) = baseline_temp_dir(shell) {
+        let _ = fs::remove_dir_all(d);
+    }
+    let b = b?;
     println!(
         "  startup   median {:.1}  (min {:.1}, max {:.1})",
         w.median(),
@@ -214,7 +240,9 @@ pub fn stats(config_path: &Path, args: StatsArgs) -> Result<()> {
         Shell::Zsh => env("HISTFILE")
             .map(PathBuf::from)
             .or_else(|| env("HOME").map(|h| Path::new(&h).join(".zsh_history"))),
-        Shell::Fish => env("HOME").map(|h| Path::new(&h).join(".local/share/fish/fish_history")),
+        Shell::Fish => env("XDG_DATA_HOME")
+            .map(|d| Path::new(&d).join("fish/fish_history"))
+            .or_else(|| env("HOME").map(|h| Path::new(&h).join(".local/share/fish/fish_history"))),
         Shell::Bash => env("HOME").map(|h| Path::new(&h).join(".bash_history")),
         Shell::Nushell | Shell::Pwsh => None,
     };
@@ -247,11 +275,9 @@ pub fn profile() -> Result<()> {
     let tmp: PathBuf =
         std::env::temp_dir().join(format!("shellcraft-profile-{}", std::process::id()));
     fs::create_dir_all(&tmp)?;
-    let script = format!(
-        "zmodload zsh/zprof\n[[ -r '{}' ]] && source '{}'\nzprof | head -25\n",
-        rc.display(),
-        rc.display()
-    );
+    let rc_q = shellcraft_shell::quote_for(Shell::Zsh, &rc.display().to_string());
+    let script =
+        format!("zmodload zsh/zprof\n[[ -r {rc_q} ]] && source {rc_q}\nzprof | head -25\n");
     fs::write(tmp.join(".zshrc"), script)?;
     let out = Command::new("zsh")
         .args(["-i", "-c", "exit"])
