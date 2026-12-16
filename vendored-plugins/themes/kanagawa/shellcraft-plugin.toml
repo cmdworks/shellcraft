@@ -1,0 +1,18 @@
+api = 1
+name = "kanagawa"
+version = "0.1.0"
+description = "Kanagawa Wave colour theme (prompt, fzf, bat, shell highlighting)"
+license = "GPL-3.0-or-later"
+kind = "theme"
+
+[theme.kanagawa]
+dir = "38;5;110"
+git = "38;5;140"
+duration = "38;5;179"
+ok = "38;5;108"
+err = "38;5;167"
+dim = "38;5;60"
+version = "38;5;109"
+tool = "38;5;116"
+fzf = "--color=bg+:#2d4f67,hl:#e6c384,fg+:#dcd7ba,pointer:#d27e99,prompt:#7e9cd8,info:#727169"
+bat = "base16"

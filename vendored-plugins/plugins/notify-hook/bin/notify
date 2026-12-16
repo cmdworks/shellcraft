@@ -1,0 +1,23 @@
+#!/bin/sh
+# Post-command hook: send a native OS desktop notification for commands >= 10s.
+set -eu
+
+dur="${SHELLCRAFT_DURATION_MS:-0}"
+case "$dur" in
+  ''|*[!0-9]*) exit 0 ;;
+esac
+[ "$dur" -ge 10000 ] || exit 0
+
+ec="${SHELLCRAFT_EXIT:-0}"
+cmd="${SHELLCRAFT_COMMAND:-command}"
+secs=$((dur / 1000))
+status_txt="finished"
+[ "$ec" -ne 0 ] && status_txt="failed (exit $ec)"
+
+msg=$(printf '%s %s in %ss' "$cmd" "$status_txt" "$secs" | tr -d '"\\\n\r' | cut -c 1-120)
+
+if command -v osascript >/dev/null 2>&1; then
+  osascript -e "display notification \"$msg\" with title \"shellcraft\"" >/dev/null 2>&1 || true
+elif command -v notify-send >/dev/null 2>&1; then
+  notify-send "shellcraft" "$msg" >/dev/null 2>&1 || true
+fi

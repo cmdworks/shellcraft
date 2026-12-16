@@ -1,0 +1,18 @@
+api = 1
+name = "catppuccin"
+version = "0.1.0"
+description = "Catppuccin Mocha colour theme (prompt, fzf, bat, shell highlighting)"
+license = "GPL-3.0-or-later"
+kind = "theme"
+
+[theme.catppuccin]
+dir = "38;5;111"
+git = "38;5;183"
+duration = "38;5;223"
+ok = "38;5;151"
+err = "38;5;211"
+dim = "38;5;60"
+version = "38;5;116"
+tool = "38;5;117"
+fzf = "--color=bg+:#313244,hl:#f38ba8,fg+:#cdd6f4,pointer:#f5e0dc,prompt:#cba6f7,info:#6c7086"
+bat = "Catppuccin Mocha"

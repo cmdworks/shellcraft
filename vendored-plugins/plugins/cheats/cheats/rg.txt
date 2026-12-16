@@ -1,0 +1,8 @@
+rg — ripgrep fast search
+  rg "pattern"                          recursive search (honours .gitignore)
+  rg -i "pattern"                       case-insensitive search
+  rg -F "literal.str"                   fixed-string (non-regex) search
+  rg -t rust "fn main"                  restrict to file type
+  rg -g '!*.lock' "foo"                 exclude glob pattern
+  rg -l "pattern"                       print matching file paths only
+  rg -C 3 "pattern"                     show 3 lines of context

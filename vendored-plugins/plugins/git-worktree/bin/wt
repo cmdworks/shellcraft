@@ -1,0 +1,35 @@
+#!/bin/sh
+# shellcraft wt: list, fuzzy-pick, add, or prune git worktrees.
+set -eu
+
+cmd="${1:-pick}"
+shift 2>/dev/null || true
+
+case "$cmd" in
+  list|ls)
+    exec git worktree list
+    ;;
+  add)
+    [ $# -ge 1 ] || { printf 'Usage: shellcraft wt add <path> [branch]\n' >&2; exit 1; }
+    exec git worktree add "$@"
+    ;;
+  prune)
+    exec git worktree prune -v
+    ;;
+  pick)
+    items=$(git worktree list 2>/dev/null | awk '{ p=$1; $1=""; sub(/^[[:space:]]+/, ""); printf "%s\t%s\n", p, $0 }') || {
+      printf 'not a git repository\n' >&2
+      exit 1
+    }
+    [ -n "$items" ] || exit 1
+    sel=$(printf '%s\n' "$items" | shellcraft pick --meta --query "${1:-}") || exit 1
+    [ -n "$sel" ] && printf '%s\n' "$sel"
+    ;;
+  --help|-h)
+    printf 'Usage: shellcraft wt [pick|list|add <path> [branch]|prune]\n'
+    ;;
+  *)
+    printf 'unknown subcommand `%s` (use pick, list, add, or prune)\n' "$cmd" >&2
+    exit 1
+    ;;
+esac

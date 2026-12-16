@@ -1,0 +1,8 @@
+tmux — terminal multiplexer (default prefix: Ctrl-b)
+  tmux new -s work                      create named session
+  tmux ls                               list sessions
+  tmux attach -t work                   reattach to session
+  Ctrl-b d                              detach from session
+  Ctrl-b %  /  Ctrl-b "                 split pane vertical / horizontal
+  Ctrl-b c  /  Ctrl-b n  /  Ctrl-b p    new / next / previous window
+  Ctrl-b [                              enter copy/scroll mode (q to exit)

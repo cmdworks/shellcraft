@@ -1,0 +1,46 @@
+#!/bin/sh
+# shellcraft ports: list or fuzzy-pick listening TCP ports and optionally kill the process.
+set -eu
+
+do_kill=0
+list_only=0
+query=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --kill|-k) do_kill=1 ;;
+    --list|-l) list_only=1 ;;
+    --query|-q) shift; query="${1:-}" ;;
+    --help|-h)
+      printf 'Usage: shellcraft ports [--list] [--kill] [--query <text>]\n'
+      exit 0
+      ;;
+    *) query="$1" ;;
+  esac
+  shift
+done
+
+if command -v lsof >/dev/null 2>&1; then
+  items=$(lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | awk 'NR>1 { printf "%s\t%s %s (%s)\n", $2, $9, $1, $3 }')
+elif command -v ss >/dev/null 2>&1; then
+  items=$(ss -tlnp 2>/dev/null | awk 'NR>1 { printf "%s\t%s %s\n", $4, $6, $1 }')
+else
+  printf 'requires lsof or ss\n' >&2
+  exit 1
+fi
+
+[ -n "$items" ] || { printf 'no listening TCP ports found\n' >&2; exit 0; }
+
+if [ "$list_only" -eq 1 ]; then
+  printf '%s\n' "$items"
+  exit 0
+fi
+
+sel=$(printf '%s\n' "$items" | shellcraft pick --meta --query "$query") || exit 1
+[ -n "$sel" ] || exit 1
+
+if [ "$do_kill" -eq 1 ]; then
+  exec kill -s TERM -- "$sel"
+else
+  printf '%s\n' "$sel"
+fi

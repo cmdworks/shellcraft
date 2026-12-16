@@ -1,0 +1,8 @@
+kubectl — Kubernetes CLI
+  kubectl config get-contexts           list contexts
+  kubectl config use-context <ctx>      switch active context
+  kubectl get pods -A                   list pods across all namespaces
+  kubectl logs -f <pod> -c <container>  follow container logs
+  kubectl exec -it <pod> -- sh          shell into a pod
+  kubectl describe pod <pod>            inspect events and status
+  kubectl port-forward svc/<name> 8080:80   forward local port to service

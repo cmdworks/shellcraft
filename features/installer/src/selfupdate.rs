@@ -144,7 +144,8 @@ pub fn run_with_keys(
         download::verify_signature(&text, &String::from_utf8_lossy(&sig), keys)
             .context("verifying signature of version.txt")?;
     }
-    let latest = String::from_utf8_lossy(&text).trim().to_string();
+    let version_body = String::from_utf8_lossy(&text);
+    let latest = version_body.lines().next().unwrap_or("").trim().to_string();
     if latest.is_empty()
         || !latest
             .chars()
@@ -159,6 +160,16 @@ pub fn run_with_keys(
         return Ok(Outcome::Available(latest));
     }
     let triple = platform::release_triple().context("no release build for this system")?;
+    let asset = format!("shellcraft-{triple}.tar.gz");
+    // Optional `<sha256>  <asset>` lines inside the signed version.txt cryptographically bind the
+    // release version to the exact archive digest, preventing signed rollback/mix-and-match.
+    let pinned_sha256 = version_body.lines().skip(1).find_map(|line| {
+        let mut parts = line.split_whitespace();
+        let hash = parts.next()?;
+        let name = parts.next()?.trim_start_matches('*');
+        (name == asset && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| hash.to_string())
+    });
     let real_exe = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
     let expected_name = if cfg!(windows) {
         "shellcraft.exe"
@@ -172,12 +183,13 @@ pub fn run_with_keys(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .context("the binary has no folder")?;
-    download::install_signed(
+    download::install_signed_pinned(
         base,
-        &format!("shellcraft-{triple}.tar.gz"),
+        &asset,
         expected_name,
         dir,
         keys,
+        pinned_sha256.as_deref(),
     )
     .with_context(|| format!("updating {} (is the folder writable?)", real_exe.display()))?;
     Ok(Outcome::Updated {

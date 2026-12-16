@@ -1,0 +1,7 @@
+docker — containers & compose
+  docker ps -a                          list all containers
+  docker exec -it <id> sh               open a shell inside a running container
+  docker logs -f --tail 100 <id>        follow recent logs
+  docker compose up -d --build          rebuild and start services in background
+  docker compose down -v                stop services and remove volumes
+  docker system prune -af               remove unused images, containers, networks

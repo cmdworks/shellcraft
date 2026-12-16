@@ -1,0 +1,40 @@
+#!/bin/sh
+# shellcraft k8s: fuzzy-switch Kubernetes context, namespace, or tail pod logs.
+set -eu
+
+cmd="${1:-ctx}"
+shift 2>/dev/null || true
+
+case "$cmd" in
+  ctx|context)
+    items=$(kubectl config get-contexts -o name 2>/dev/null) || {
+      printf 'kubectl not available or no contexts found\n' >&2
+      exit 1
+    }
+    sel=$(printf '%s\n' "$items" | shellcraft pick --query "${1:-}") || exit 1
+    [ -n "$sel" ] && exec kubectl config use-context -- "$sel"
+    ;;
+  ns|namespace)
+    items=$(kubectl get namespaces -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null) || {
+      printf 'failed to list namespaces\n' >&2
+      exit 1
+    }
+    sel=$(printf '%s\n' "$items" | shellcraft pick --query "${1:-}") || exit 1
+    [ -n "$sel" ] && exec kubectl config set-context --current --namespace="$sel"
+    ;;
+  logs|pod)
+    items=$(kubectl get pods --no-headers -o custom-columns='NAME:.metadata.name,STATUS:.status.phase' 2>/dev/null | awk '{printf "%s\t%s\n", $1, $2}') || {
+      printf 'failed to list pods\n' >&2
+      exit 1
+    }
+    sel=$(printf '%s\n' "$items" | shellcraft pick --meta --query "${1:-}") || exit 1
+    [ -n "$sel" ] && exec kubectl logs -f -- "$sel"
+    ;;
+  --help|-h)
+    printf 'Usage: shellcraft k8s [ctx|ns|logs] [query]\n'
+    ;;
+  *)
+    printf 'unknown subcommand `%s` (use ctx, ns, or logs)\n' "$cmd" >&2
+    exit 1
+    ;;
+esac

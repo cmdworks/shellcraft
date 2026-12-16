@@ -1,0 +1,7 @@
+jq — JSON processor
+  jq '.' file.json                      pretty-print JSON
+  jq -r '.items[].name'                 raw strings without quotes
+  jq '.items | map(select(.ok == true))' filter array items
+  jq 'keys'                             list object keys
+  jq -s 'add' a.json b.json             merge JSON files
+  jq --arg k "v" '.a = $k'              inject shell variable safely

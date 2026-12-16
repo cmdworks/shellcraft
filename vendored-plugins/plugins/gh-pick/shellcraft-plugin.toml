@@ -1,0 +1,13 @@
+api = 1
+name = "gh-pick"
+version = "0.1.0"
+description = "Fuzzy-pick GitHub pull requests and issues via `gh` (`shellcraft gh-pick`)"
+license = "GPL-3.0-or-later"
+
+[command.gh-pick]
+run = "bin/gh-pick"
+about = "Fuzzy-pick GitHub PRs or issues (checkout or open in browser)"
+
+[permissions]
+exec = ["gh", "shellcraft"]
+network = true

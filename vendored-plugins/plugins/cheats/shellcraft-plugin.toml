@@ -1,8 +1,8 @@
 api = 1
 name = "cheats"
-version = "0.1.0"
-description = "Cheat sheets for git, tar and ssh (`shellcraft cheat <topic>`)"
-license = "MIT"
+version = "0.2.0"
+description = "Cheat sheets for git, tar, ssh, docker, kubectl, jq, rg, tmux, and chmod (`shellcraft cheat <topic>`)"
+license = "GPL-3.0-or-later"
 
 [cheat.git]
 file = "cheats/git.txt"
@@ -12,3 +12,21 @@ file = "cheats/tar.txt"
 
 [cheat.ssh]
 file = "cheats/ssh.txt"
+
+[cheat.docker]
+file = "cheats/docker.txt"
+
+[cheat.kubectl]
+file = "cheats/kubectl.txt"
+
+[cheat.jq]
+file = "cheats/jq.txt"
+
+[cheat.rg]
+file = "cheats/rg.txt"
+
+[cheat.tmux]
+file = "cheats/tmux.txt"
+
+[cheat.chmod]
+file = "cheats/chmod.txt"

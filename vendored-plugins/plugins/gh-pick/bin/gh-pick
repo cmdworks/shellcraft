@@ -1,0 +1,33 @@
+#!/bin/sh
+# shellcraft gh-pick: fuzzy-pick GitHub PRs or issues via `gh`.
+set -eu
+
+command -v gh >/dev/null 2>&1 || {
+  printf 'gh CLI not found in PATH\n' >&2
+  exit 1
+}
+
+kind="${1:-pr}"
+shift 2>/dev/null || true
+
+case "$kind" in
+  pr|prs)
+    items=$(gh pr list --limit 50 --json number,title,headRefName --template '{{range .}}{{.number}}	{{.title}} [{{.headRefName}}]{{"\n"}}{{end}}' 2>/dev/null) || exit 1
+    [ -n "$items" ] || { printf 'no open PRs\n' >&2; exit 0; }
+    num=$(printf '%s\n' "$items" | shellcraft pick --meta --query "${1:-}") || exit 1
+    [ -n "$num" ] && exec gh pr checkout "$num"
+    ;;
+  issue|issues)
+    items=$(gh issue list --limit 50 --json number,title,state --template '{{range .}}{{.number}}	{{.title}} ({{.state}}){{"\n"}}{{end}}' 2>/dev/null) || exit 1
+    [ -n "$items" ] || { printf 'no open issues\n' >&2; exit 0; }
+    num=$(printf '%s\n' "$items" | shellcraft pick --meta --query "${1:-}") || exit 1
+    [ -n "$num" ] && exec gh issue view --web "$num"
+    ;;
+  --help|-h)
+    printf 'Usage: shellcraft gh-pick [pr|issue] [query]\n'
+    ;;
+  *)
+    printf 'unknown kind `%s` (use pr or issue)\n' "$kind" >&2
+    exit 1
+    ;;
+esac

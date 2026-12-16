@@ -1,0 +1,13 @@
+api = 1
+name = "docker-pick"
+version = "0.1.0"
+description = "Interactive Docker/Podman container picker for shell, logs, restart, or stop (`shellcraft dpick`)"
+license = "GPL-3.0-or-later"
+
+[command.dpick]
+run = "bin/dpick"
+about = "Fuzzy-pick a Docker/Podman container to shell into, tail logs, restart, or stop"
+
+[permissions]
+exec = ["docker", "podman", "shellcraft"]
+network = false

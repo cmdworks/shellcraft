@@ -1,0 +1,41 @@
+#!/bin/sh
+# shellcraft dpick: fuzzy-pick a running Docker/Podman container (sh, logs, restart, stop).
+set -eu
+
+rt="docker"
+command -v docker >/dev/null 2>&1 || rt="podman"
+command -v "$rt" >/dev/null 2>&1 || {
+  printf 'neither docker nor podman found in PATH\n' >&2
+  exit 1
+}
+
+action="${1:-sh}"
+shift 2>/dev/null || true
+
+case "$action" in
+  --help|-h)
+    printf 'Usage: shellcraft dpick [sh|logs|restart|stop] [query]\n'
+    exit 0
+    ;;
+  sh|logs|restart|stop) ;;
+  *)
+    printf 'unknown action `%s` (use sh, logs, restart, or stop)\n' "$action" >&2
+    exit 1
+    ;;
+esac
+
+items=$("$rt" ps --format '{{.ID}}	{{.Names}} ({{.Image}}) {{.Status}}' 2>/dev/null) || {
+  printf 'failed to list containers with %s\n' "$rt" >&2
+  exit 1
+}
+[ -n "$items" ] || { printf 'no running containers\n' >&2; exit 1; }
+
+cid=$(printf '%s\n' "$items" | shellcraft pick --meta --query "${1:-}") || exit 1
+[ -n "$cid" ] || exit 1
+
+case "$action" in
+  sh) exec "$rt" exec -it "$cid" sh -c 'command -v bash >/dev/null && exec bash || exec sh' ;;
+  logs) exec "$rt" logs -f --tail 100 "$cid" ;;
+  restart) exec "$rt" restart "$cid" ;;
+  stop) exec "$rt" stop "$cid" ;;
+esac

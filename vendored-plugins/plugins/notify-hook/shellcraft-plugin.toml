@@ -1,0 +1,13 @@
+api = 1
+name = "notify-hook"
+version = "0.1.0"
+description = "Native OS desktop notifications when a command takes 10s or longer (macOS osascript / Linux notify-send)"
+license = "GPL-3.0-or-later"
+
+[hook.notify]
+event = "post"
+run = "bin/notify"
+
+[permissions]
+exec = ["osascript", "notify-send"]
+network = false

@@ -71,6 +71,7 @@ jobs:
       - name: version.txt and the Homebrew formula
         run: |
           sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 > dist/version.txt
+          cat dist/shellcraft-*.tar.gz.sha256 >> dist/version.txt
           scripts/release.sh formula
           ls -l dist
       - name: sign release assets (when RELEASE_SIGNING_KEY is configured)

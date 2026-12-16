@@ -1,0 +1,13 @@
+api = 1
+name = "tmux-pick"
+version = "0.1.0"
+description = "Interactive tmux session switcher, creator, and killer (`shellcraft tmux`)"
+license = "GPL-3.0-or-later"
+
+[command.tmux]
+run = "bin/tmux"
+about = "Fuzzy-pick, attach, or create a tmux session"
+
+[permissions]
+exec = ["tmux", "shellcraft"]
+network = false

@@ -1,0 +1,13 @@
+api = 1
+name = "ports"
+version = "0.1.0"
+description = "Interactive listening TCP/UDP port viewer and process killer (`shellcraft ports`)"
+license = "GPL-3.0-or-later"
+
+[command.ports]
+run = "bin/ports"
+about = "List or fuzzy-pick listening network ports (and optionally kill the owning PID)"
+
+[permissions]
+exec = ["lsof", "ss", "kill", "shellcraft", "awk"]
+network = false

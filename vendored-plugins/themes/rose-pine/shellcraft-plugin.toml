@@ -1,0 +1,18 @@
+api = 1
+name = "rose-pine"
+version = "0.1.0"
+description = "Rose Pine colour theme (prompt, fzf, bat, shell highlighting)"
+license = "GPL-3.0-or-later"
+kind = "theme"
+
+[theme.rose-pine]
+dir = "38;5;110"
+git = "38;5;183"
+duration = "38;5;216"
+ok = "38;5;109"
+err = "38;5;211"
+dim = "38;5;103"
+version = "38;5;181"
+tool = "38;5;152"
+fzf = "--color=bg+:#26233a,hl:#ebbcba,fg+:#e0def4,pointer:#c4a7e7,prompt:#9ccfd8,info:#6e6a86"
+bat = "base16"

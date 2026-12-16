@@ -1,0 +1,13 @@
+api = 1
+name = "git-worktree"
+version = "0.1.0"
+description = "Interactive git worktree switcher, creator, and pruner (`shellcraft wt`)"
+license = "GPL-3.0-or-later"
+
+[command.wt]
+run = "bin/wt"
+about = "List, fuzzy-pick, add, or prune git worktrees"
+
+[permissions]
+exec = ["git", "shellcraft", "awk"]
+network = false

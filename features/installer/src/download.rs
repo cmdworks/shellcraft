@@ -192,12 +192,32 @@ pub fn install_signed(
     dest: &Path,
     keys: &[String],
 ) -> Result<PathBuf> {
+    install_signed_pinned(base, asset, bin, dest, keys, None)
+}
+
+/// Like [`install_signed`], and when `pinned_sha256` is provided also requires the archive's
+/// SHA-256 to match it (binding a signed `version.txt` to the exact release tarball).
+pub fn install_signed_pinned(
+    base: &str,
+    asset: &str,
+    bin: &str,
+    dest: &Path,
+    keys: &[String],
+    pinned_sha256: Option<&str>,
+) -> Result<PathBuf> {
     let archive = fetch(&format!("{base}/{asset}"))?;
     let sum_text = String::from_utf8_lossy(&fetch(&format!("{base}/{asset}.sha256"))?).into_owned();
     let expected = parse_checksum(&sum_text).context("checksum file has no sha256")?;
     let actual = sha256_hex(&archive);
     if actual != expected {
         bail!("checksum mismatch for {asset}: expected {expected}, got {actual}");
+    }
+    if let Some(pin) = pinned_sha256 {
+        if !actual.eq_ignore_ascii_case(pin) {
+            bail!(
+                "version.txt digest mismatch for {asset}: signed version expects {pin}, got {actual}"
+            );
+        }
     }
     if !keys.is_empty() {
         let sig_bytes = fetch(&format!("{base}/{asset}.sig"))

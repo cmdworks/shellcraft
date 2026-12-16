@@ -1,0 +1,18 @@
+api = 1
+name = "onedark"
+version = "0.1.0"
+description = "One Dark colour theme (prompt, fzf, bat, shell highlighting)"
+license = "GPL-3.0-or-later"
+kind = "theme"
+
+[theme.onedark]
+dir = "38;5;75"
+git = "38;5;176"
+duration = "38;5;180"
+ok = "38;5;114"
+err = "38;5;204"
+dim = "38;5;59"
+version = "38;5;73"
+tool = "38;5;81"
+fzf = "--color=bg+:#3e4452,hl:#61afef,fg+:#abb2bf,pointer:#c678dd,prompt:#98c379,info:#5c6370"
+bat = "OneHalfDark"

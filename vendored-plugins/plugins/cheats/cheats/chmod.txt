@@ -1,0 +1,7 @@
+chmod — file permissions (octal: owner / group / other)
+  4 = read (r)   2 = write (w)   1 = execute (x)
+  chmod 600 secret.key                  rw-------  owner read/write only
+  chmod 644 file.txt                    rw-r--r--  standard file
+  chmod 755 script.sh                   rwxr-xr-x  executable script / dir
+  chmod 700 ~/.ssh                      rwx------  private directory
+  chmod +x script.sh                    add execute bit
