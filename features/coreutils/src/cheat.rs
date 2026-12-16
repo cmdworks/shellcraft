@@ -32,7 +32,7 @@ pub fn run(args: CheatArgs) -> Result<()> {
     topics.dedup();
     let Some(t) = args.topic else {
         for n in &topics {
-            println!("{n}");
+            println!("{}", shellcraft_core::proc::strip_escapes(n));
         }
         return Ok(());
     };
@@ -42,7 +42,8 @@ pub fn run(args: CheatArgs) -> Result<()> {
     }
     match extra.iter().find(|(n, _)| *n == t) {
         Some((_, path)) => {
-            print!("{}", std::fs::read_to_string(path)?);
+            let body = std::fs::read_to_string(path)?;
+            print!("{}", shellcraft_core::proc::strip_escapes(&body));
             Ok(())
         }
         None => bail!(

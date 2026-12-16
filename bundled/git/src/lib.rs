@@ -190,7 +190,13 @@ fn scan_repo(dir: &Path, stop_on_unstaged: bool) -> Option<RepoStatus> {
     let mut unstaged = false;
     let mut index_entries: Vec<(String, Oid)> = Vec::with_capacity(count);
     for _ in 0..count {
-        let (mtime_s, mtime_ns, size) = (u32_at(off + 8)?, u32_at(off + 12)?, u32_at(off + 36)?);
+        let (mtime_s, mtime_ns, mode, size) = (
+            u32_at(off + 8)?,
+            u32_at(off + 12)?,
+            u32_at(off + 24)?,
+            u32_at(off + 36)?,
+        );
+        let is_gitlink = (mode & 0o170000) == 0o160000;
         let oid_slice = data.get(off + 40..off + 60)?;
         let mut oid = [0u8; 20];
         oid.copy_from_slice(oid_slice);
@@ -209,7 +215,7 @@ fn scan_repo(dir: &Path, stop_on_unstaged: bool) -> Option<RepoStatus> {
             while b & 0x80 != 0 {
                 b = *data.get(p)?;
                 p += 1;
-                strip = ((strip + 1) << 7) | ((b & 0x7f) as usize);
+                strip = strip.checked_add(1)?.checked_shl(7)? | ((b & 0x7f) as usize);
             }
             let keep = prev_name.len().checked_sub(strip)?;
             let len = data.get(p..)?.iter().position(|&c| c == 0)?;
@@ -229,7 +235,8 @@ fn scan_repo(dir: &Path, stop_on_unstaged: bool) -> Option<RepoStatus> {
         if !unstaged {
             match fs::symlink_metadata(work.join(&rel)) {
                 Ok(m) => {
-                    if meta_differs(&m, size, mtime_s, mtime_ns) {
+                    // Submodules (gitlink mode 0160000) store size=0, mtime=0 in the index.
+                    if !is_gitlink && meta_differs(&m, size, mtime_s, mtime_ns) {
                         unstaged = true;
                     }
                 }

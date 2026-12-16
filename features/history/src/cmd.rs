@@ -238,10 +238,12 @@ pub fn run(cmd: HistCmd) -> Result<()> {
             file: target,
             shell,
         } => {
-            let ts = now();
+            // Stable fallback timestamp (0) for timestamp-less history files (e.g. default
+            // `.bash_history`) so repeated `hist import` runs remain idempotent.
+            let ts = 0u64;
             let db = Db::open(&path)?;
             let mut total_added = 0usize;
-            let parse_one = |kind: &str, bytes: &[u8]| match kind {
+            let parse_one = |kind: &str, bytes: &[u8]| match kind.to_ascii_lowercase().as_str() {
                 "zsh" => crate::import::parse_zsh(bytes, ts),
                 "fish" => crate::import::parse_fish(bytes, ts),
                 _ => crate::import::parse_bash(bytes, ts),
@@ -306,25 +308,32 @@ pub fn run(cmd: HistCmd) -> Result<()> {
             };
             let db = Db::open(&path)?;
             let mut imported = 0usize;
-            if let Ok(text) = std::fs::read_to_string(&target) {
-                let incoming: Vec<Record> = text
-                    .lines()
-                    .filter_map(|l| {
-                        let mut f = l.splitn(4, '\t');
-                        let when: u64 = f.next()?.parse().ok()?;
-                        let exit: i32 = f.next()?.parse().ok()?;
-                        let duration_ms: u64 = f.next()?.parse().ok()?;
-                        let command = f.next()?.to_string();
-                        (!crate::import::should_skip(&command)).then_some(Record {
-                            when,
-                            exit,
-                            duration_ms,
-                            cwd: String::new(),
-                            command,
+            match std::fs::read_to_string(&target) {
+                Ok(text) => {
+                    let incoming: Vec<Record> = text
+                        .lines()
+                        .filter_map(|l| {
+                            let mut f = l.splitn(4, '\t');
+                            let when: u64 = f.next()?.parse().ok()?;
+                            let exit: i32 = f.next()?.parse().ok()?;
+                            let duration_ms: u64 = f.next()?.parse().ok()?;
+                            let command = f.next()?.to_string();
+                            (!crate::import::should_skip(&command)).then_some(Record {
+                                when,
+                                exit,
+                                duration_ms,
+                                cwd: String::new(),
+                                command,
+                            })
                         })
-                    })
-                    .collect();
-                imported = db.import_batch(&incoming)?;
+                        .collect();
+                    imported = db.import_batch(&incoming)?;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(e)
+                        .with_context(|| format!("reading sync file {}", target.display()));
+                }
             }
             let local = db.search(&Query {
                 unique: false,

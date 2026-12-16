@@ -49,8 +49,10 @@ fn pretty(out: &mut impl Write, name: &str, text: &str, numbers: bool) -> io::Re
     let mut hl = HighlightLines::new(syntax, &ts.themes["base16-ocean.dark"]);
     let total = text.lines().count().max(1);
     let gutter = total.to_string().len();
-    writeln!(out, "{DIM}{name}{RESET}")?;
-    for (i, line) in LinesWithEndings::from(text).enumerate() {
+    let safe_name = shellcraft_core::proc::strip_escapes(name);
+    writeln!(out, "{DIM}{safe_name}{RESET}")?;
+    for (i, raw_line) in LinesWithEndings::from(text).enumerate() {
+        let line = shellcraft_core::proc::strip_escapes(raw_line);
         if numbers {
             write!(out, "{DIM}{:>gutter$} │{RESET} ", i + 1)?;
         }
@@ -58,7 +60,7 @@ fn pretty(out: &mut impl Write, name: &str, text: &str, numbers: bool) -> io::Re
             write!(out, "{line}")?;
             continue;
         }
-        match hl.highlight_line(line, &ss) {
+        match hl.highlight_line(&line, &ss) {
             Ok(ranges) => write!(out, "{}{RESET}", as_24_bit_terminal_escaped(&ranges, false))?,
             Err(_) => write!(out, "{line}")?,
         }
@@ -107,7 +109,7 @@ pub fn run(args: CatArgs) -> Result<()> {
             writeln!(
                 out,
                 "{DIM}{}: binary file ({} bytes){RESET}",
-                p.display(),
+                shellcraft_core::proc::strip_escapes(&p.display().to_string()),
                 data.len()
             )?;
         } else {

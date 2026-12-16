@@ -112,7 +112,8 @@ fn load_allowlist(path: &Path) -> BTreeMap<String, String> {
     text.lines()
         .filter_map(|l| {
             let (k, v) = l.split_once('\t')?;
-            (!k.is_empty() && v.len() == 64).then(|| (k.to_string(), v.to_string()))
+            (!k.is_empty() && v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+                .then(|| (k.to_string(), v.to_string()))
         })
         .collect()
 }

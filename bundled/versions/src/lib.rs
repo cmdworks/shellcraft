@@ -33,6 +33,7 @@ impl Plugin for Versions {
         let mut cache = ctx.cache_dir.map(load_cache);
         let mut dirty = false;
         let mut out = Vec::new();
+        let mut to_spawn: Vec<(&'static str, std::path::PathBuf)> = Vec::new();
         let bun_dir = project_dir(ctx.cwd, eco("bun").map_or(&[], |b| b.markers));
         for e in ECOS {
             if wanted.as_deref().is_some_and(|w| {
@@ -67,7 +68,7 @@ impl Plugin for Versions {
                     );
                     dirty = true;
                 }
-                spawn_refresh(e.name, &dir);
+                to_spawn.push((e.name, dir.clone()));
             }
             let active = entry.map(|(v, _)| v).filter(|v| !v.is_empty());
             let seg = match (active.as_deref(), want) {
@@ -86,6 +87,9 @@ impl Plugin for Versions {
             if let (Some(dir), Some(c)) = (ctx.cache_dir, cache.as_ref()) {
                 store_cache(dir, c);
             }
+        }
+        for (name, dir) in to_spawn {
+            spawn_refresh(name, &dir);
         }
         out
     }

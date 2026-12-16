@@ -128,6 +128,16 @@ impl Lock {
             .unwrap_or_default()
     }
 
+    /// Strict load for mutating commands: returns an error on corrupted TOML instead of silently
+    /// wiping existing entries on the next `save()`.
+    pub fn load_strict(path: &Path) -> Result<Self, String> {
+        match fs::read_to_string(path) {
+            Ok(t) => toml::from_str(&t).map_err(|e| format!("corrupt {}: {e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(format!("reading {}: {e}", path.display())),
+        }
+    }
+
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
         if let Some(dir) = path.parent() {

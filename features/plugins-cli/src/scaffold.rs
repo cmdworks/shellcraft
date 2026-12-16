@@ -7,12 +7,20 @@ use anyhow::{bail, Result};
 use shellcraft_plugin::manifest::{Manifest, FILE_NAME};
 
 fn make_executable(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
     Ok(())
 }
 
 pub(super) fn scaffold(name: &str, kind: &str) -> Result<()> {
+    if !matches!(kind, "segment" | "snippet" | "command" | "hook" | "data") {
+        bail!("unknown kind `{kind}` (segment, snippet, command, hook or data)");
+    }
     let probe = format!("name = \"{name}\"\nversion = \"0.1.0\"\n");
     Manifest::parse(&probe).map_err(|e| anyhow::anyhow!(e))?;
     let dir = PathBuf::from(name);

@@ -49,18 +49,39 @@ fn format_value(val: &str) -> String {
     format!("\"{escaped}\"")
 }
 
+fn is_aliases_header(line: &str) -> bool {
+    let t = line.trim();
+    t.strip_prefix('[')
+        .and_then(|r| r.split_once(']'))
+        .is_some_and(|(inner, after)| {
+            let a = after.trim();
+            inner.trim() == "aliases" && (a.is_empty() || a.starts_with('#'))
+        })
+}
+
+fn unquote_toml_key(k: &str) -> &str {
+    let t = k.trim();
+    if let Some(s) = t.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+        s
+    } else if let Some(s) = t.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
+        s
+    } else {
+        t
+    }
+}
+
 /// Set `name = "value"` inside `[aliases]` of `text`, preserving all other sections and comments.
 fn set_alias_text(text: &str, name: &str, value: &str) -> String {
     let entry = format!("{} = {}", format_key(name), format_value(value));
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-    if let Some(h) = lines.iter().position(|l| l.trim() == "[aliases]") {
+    if let Some(h) = lines.iter().position(|l| is_aliases_header(l)) {
         let end = lines[h + 1..]
             .iter()
             .position(|l| l.trim_start().starts_with('['))
             .map_or(lines.len(), |i| h + 1 + i);
         let key_match = |l: &String| {
             l.split_once('=')
-                .is_some_and(|(k, _)| k.trim().trim_matches('"') == name)
+                .is_some_and(|(k, _)| unquote_toml_key(k) == name)
         };
         match lines[h + 1..end].iter().position(key_match) {
             Some(i) => lines[h + 1 + i] = entry,
@@ -79,14 +100,14 @@ fn set_alias_text(text: &str, name: &str, value: &str) -> String {
 /// Remove `name` from `[aliases]` of `text`; returns `None` if it was not present.
 fn remove_alias_text(text: &str, name: &str) -> Option<String> {
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-    let h = lines.iter().position(|l| l.trim() == "[aliases]")?;
+    let h = lines.iter().position(|l| is_aliases_header(l))?;
     let end = lines[h + 1..]
         .iter()
         .position(|l| l.trim_start().starts_with('['))
         .map_or(lines.len(), |i| h + 1 + i);
     let idx = lines[h + 1..end].iter().position(|l| {
         l.split_once('=')
-            .is_some_and(|(k, _)| k.trim().trim_matches('"') == name)
+            .is_some_and(|(k, _)| unquote_toml_key(k) == name)
     })?;
     lines.remove(h + 1 + idx);
     Some(lines.join("\n") + "\n")

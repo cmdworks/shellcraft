@@ -44,7 +44,7 @@ pub fn closest(word: &str, path: &str, max: usize) -> Vec<String> {
             continue;
         };
         for e in rd.flatten() {
-            let executable = e.metadata().is_ok_and(|m| {
+            let executable = fs::metadata(e.path()).is_ok_and(|m| {
                 #[cfg(unix)]
                 {
                     m.is_file() && m.permissions().mode() & 0o111 != 0

@@ -90,6 +90,9 @@ fn store_rows(file: &Path, rows: &CacheRows) -> std::io::Result<()> {
 
 fn upsert_row(rows: &mut CacheRows, cwd: &Path, ts: u128, line: String) {
     let key = cwd.to_string_lossy();
+    if key.contains(['\t', '\r', '\n']) {
+        return;
+    }
     rows.retain(|(_, d, _)| d != key.as_ref());
     rows.insert(
         0,
@@ -410,7 +413,7 @@ pub fn refresh_with_sandbox(
     let line = if finished {
         reader.join().unwrap_or_default()
     } else {
-        let _ = reader.join();
+        // Detach reader thread: a grandchild may still hold stdout open after the child is killed.
         String::new()
     };
     let file = cache_file(cache_dir, name);

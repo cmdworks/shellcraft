@@ -92,15 +92,14 @@ pub fn pull(args: PullArgs, host: &Host) -> Result<()> {
     let lock = Lock::load(&staging.join(LOCK_FILE));
     let (wanted, skipped): (Vec<_>, Vec<_>) = lock.plugin.iter().partition(|e| reproducible(e));
 
-    println!("profile {} @ {}", args.source, &rev[..rev.len().min(12)]);
+    let rev_short: String = rev.chars().take(12).collect();
+    println!("profile {} @ {rev_short}", args.source);
     println!("  config:  replaces {}", host.config_path.display());
     for e in &wanted {
+        let e_short: String = e.rev.chars().take(12).collect();
         println!(
-            "  plugin:  {} {} from {} @ {}",
-            e.name,
-            e.version,
-            e.source,
-            &e.rev[..e.rev.len().min(12)]
+            "  plugin:  {} {} from {} @ {e_short}",
+            e.name, e.version, e.source,
         );
         for line in &e.approved {
             println!("             {line}");
@@ -118,27 +117,21 @@ pub fn pull(args: PullArgs, host: &Host) -> Result<()> {
         bail!("nothing changed");
     }
 
-    let _ = fs::remove_dir_all(&dir);
-    fs::rename(&staging, &dir)?;
-
-    if host.config_path.exists() {
-        let backup = host
-            .config_path
-            .with_extension(format!("toml.pre-profile-{}", now()));
-        fs::copy(host.config_path, &backup)?;
-        println!("backup {}", backup.display());
-    }
-    if let Some(parent) = host.config_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(host.config_path, config_text)?;
-
-    // Install in passes so a plugin that `requires` another one waits for it.
+    // Install plugins before replacing the user's config and profile directory so a failed
+    // install leaves the existing config/profile intact.
     let mine = Lock::load(&store::lock_path(host.config_path));
+    let plugins_dir = paths::data_dir(|k| std::env::var(k).ok()).map(|d| store::plugins_dir(&d));
     let mut pending: Vec<&LockEntry> = wanted
         .iter()
         .copied()
-        .filter(|e| mine.get(&e.name).map_or(true, |m| m.hash != e.hash))
+        .filter(|e| {
+            let lock_ok = mine.get(&e.name).is_some_and(|m| m.hash == e.hash);
+            let disk_ok = plugins_dir
+                .as_ref()
+                .and_then(|pd| store::hash_dir(&pd.join(&e.name)).ok())
+                .is_some_and(|h| h == e.hash);
+            !(lock_ok && disk_ok)
+        })
         .collect();
     let mut last_error = String::new();
     while !pending.is_empty() {
@@ -156,6 +149,7 @@ pub fn pull(args: PullArgs, host: &Host) -> Result<()> {
             }
         }
         if still.len() == before {
+            let _ = fs::remove_dir_all(&staging);
             bail!(
                 "could not install {} plugin(s); last error: {last_error}",
                 still.len()
@@ -163,6 +157,21 @@ pub fn pull(args: PullArgs, host: &Host) -> Result<()> {
         }
         pending = still;
     }
+
+    let _ = fs::remove_dir_all(&dir);
+    fs::rename(&staging, &dir)?;
+
+    if host.config_path.exists() {
+        let backup = host
+            .config_path
+            .with_extension(format!("toml.pre-profile-{}", now()));
+        fs::copy(host.config_path, &backup)?;
+        println!("backup {}", backup.display());
+    }
+    if let Some(parent) = host.config_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(host.config_path, config_text)?;
     (host.reapply)(host.config_path)?;
     println!("profile applied");
     Ok(())

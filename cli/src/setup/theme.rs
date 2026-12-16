@@ -7,19 +7,30 @@ use anyhow::{bail, Context, Result};
 use shellcraft_core::Config;
 use shellcraft_shell::available_themes;
 
+fn is_theme_header(line: &str) -> bool {
+    let t = line.trim();
+    t.strip_prefix('[')
+        .and_then(|r| r.split_once(']'))
+        .is_some_and(|(inner, after)| {
+            let a = after.trim();
+            inner.trim() == "theme" && (a.is_empty() || a.starts_with('#'))
+        })
+}
+
 /// Set `name` in the `[theme]` section of `text`, adding the section if missing.
 fn set_theme_text(text: &str, name: &str) -> String {
     let new_line = format!("name = \"{name}\"");
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-    if let Some(h) = lines.iter().position(|l| l.trim() == "[theme]") {
+    if let Some(h) = lines.iter().position(|l| is_theme_header(l)) {
         let end = lines[h + 1..]
             .iter()
             .position(|l| l.trim_start().starts_with('['))
             .map_or(lines.len(), |i| h + 1 + i);
-        match lines[h + 1..end]
-            .iter()
-            .position(|l| l.trim_start().starts_with("name"))
-        {
+        match lines[h + 1..end].iter().position(|l| {
+            l.trim_start()
+                .strip_prefix("name")
+                .is_some_and(|r| r.trim_start().starts_with('='))
+        }) {
             Some(i) => lines[h + 1 + i] = new_line,
             None => lines.insert(h + 1, new_line),
         }
@@ -51,10 +62,13 @@ pub fn run(config_path: &Path, name: Option<String>, shell: Option<&str>) -> Res
             names.join(", ")
         );
     }
+    let updated = set_theme_text(&text, &name);
+    Config::from_toml(&updated)
+        .with_context(|| format!("updating {} produced invalid TOML", config_path.display()))?;
     if let Some(dir) = config_path.parent() {
         fs::create_dir_all(dir)?;
     }
-    fs::write(config_path, set_theme_text(&text, &name))
+    fs::write(config_path, updated)
         .with_context(|| format!("writing {}", config_path.display()))?;
     println!("theme set to {name}");
     // Regenerate the init script and the cache the prompt reads.

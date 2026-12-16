@@ -59,6 +59,8 @@ impl RawGuard {
 }
 impl Drop for RawGuard {
     fn drop(&mut self) {
+        let mut err = io::stderr();
+        let _ = crossterm::execute!(err, crossterm::cursor::Show);
         let _ = terminal::disable_raw_mode();
     }
 }

@@ -86,12 +86,42 @@ pub fn refresh(
         std::io::Read::read_to_string(&mut child.stdout.take()?, &mut out).ok()?;
         parse_version(e, &out)
     });
+    // Brief advisory lockfile around the read-modify-write so concurrent background refreshes
+    // (e.g. node + rust in the same repo) do not clobber each other's cache entries.
+    let lock_path = cache_dir.join("versions.lock");
+    let _ = fs::create_dir_all(cache_dir);
+    let mut locked = false;
+    for _ in 0..20 {
+        if fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock_path)
+            .is_ok()
+        {
+            locked = true;
+            break;
+        }
+        if let Ok(m) = fs::metadata(&lock_path) {
+            if m.modified()
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > Duration::from_secs(5))
+            {
+                let _ = fs::remove_file(&lock_path);
+                continue;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let mut cache = load_cache(cache_dir);
     cache.insert(
         key(e, dir),
         (version.clone().unwrap_or_else(|| "-".into()), now()),
     );
     store_cache(cache_dir, &cache);
+    if locked {
+        let _ = fs::remove_file(&lock_path);
+    }
     version
 }
 

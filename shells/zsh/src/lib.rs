@@ -136,7 +136,7 @@ mod tests {
         assert!(out.contains("HISTSIZE=1234"));
         assert!(out.contains("export EDITOR='nvim'"));
         assert!(out.contains("alias ll='ls -la '\\''x'\\'''"));
-        assert!(out.contains("bindkey '^G' push-line"));
+        assert!(out.contains("bindkey -- '^G' 'push-line'"));
         assert!(out.contains("# unknown tool ignored: weird"));
         let starship = out
             .find("_sc_cached_init starship starship init zsh")

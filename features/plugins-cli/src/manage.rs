@@ -130,8 +130,12 @@ pub fn copy_dir(from: &Path, to: &Path) -> Result<()> {
         if e.file_name() == ".git" {
             continue;
         }
+        let ft = e.file_type()?;
+        if ft.is_symlink() {
+            continue;
+        }
         let dest = to.join(e.file_name());
-        if e.file_type()?.is_dir() {
+        if ft.is_dir() {
             copy_dir(&e.path(), &dest)?;
         } else {
             fs::copy(e.path(), &dest)?; // keeps the executable bit
@@ -418,7 +422,7 @@ fn install_at(spec: &Spec, yes: bool, host: &Host, depth: u32) -> Result<()> {
                 return Err(e);
             }
         };
-        let mut lock = Lock::load(&lock_file);
+        let mut lock = Lock::load_strict(&lock_file).map_err(anyhow::Error::msg)?;
         lock.set(LockEntry {
             name: m.name.clone(),
             version: m.version.clone(),
@@ -446,7 +450,7 @@ pub(super) fn remove(name: &str, host: &Host) -> Result<()> {
     let config_path = host.config_path;
     let (data, lock_file) = dirs(config_path)?;
     let dir = store::plugins_dir(&data).join(name);
-    let mut lock = Lock::load(&lock_file);
+    let mut lock = Lock::load_strict(&lock_file).map_err(anyhow::Error::msg)?;
     if !dir.is_dir() && !lock.remove(name) {
         bail!("no plugin named `{name}`");
     }
@@ -456,7 +460,7 @@ pub(super) fn remove(name: &str, host: &Host) -> Result<()> {
         .symlink_metadata()
         .is_ok_and(|m| m.file_type().is_symlink())
     {
-        fs::remove_file(&dir)?; // a linked plugin: remove the link, never the author's folder
+        remove_symlink_dir(&dir)?; // a linked plugin: remove the link, never the author's folder
     } else if dir.is_dir() {
         fs::remove_dir_all(&dir)?;
     }
@@ -466,10 +470,21 @@ pub(super) fn remove(name: &str, host: &Host) -> Result<()> {
     Ok(())
 }
 
+fn remove_symlink_dir(p: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        fs::remove_dir(p).or_else(|_| fs::remove_file(p))
+    }
+    #[cfg(not(windows))]
+    {
+        fs::remove_file(p)
+    }
+}
+
 pub(super) fn update(name: Option<&str>, yes: bool, host: &Host) -> Result<()> {
     let config_path = host.config_path;
     let (data, lock_file) = dirs(config_path)?;
-    let mut lock = Lock::load(&lock_file);
+    let mut lock = Lock::load_strict(&lock_file).map_err(anyhow::Error::msg)?;
     let names: Vec<String> = match name {
         Some(n) => vec![n.to_string()],
         None => lock.plugin.iter().map(|e| e.name.clone()).collect(),
@@ -525,9 +540,9 @@ pub(super) fn update(name: Option<&str>, yes: bool, host: &Host) -> Result<()> {
                 let _ = fs::remove_dir_all(&tmp);
                 continue;
             }
+            let binaries = super::binaries::fetch_for(&new, &data)?;
             fs::remove_dir_all(&dir)?;
             fs::rename(&tmp, &dir)?;
-            let binaries = super::binaries::fetch_for(&new, &data)?;
             lock.set(LockEntry {
                 version: new.version.clone(),
                 rev: if local { entry.rev.clone() } else { rev },
@@ -536,6 +551,7 @@ pub(super) fn update(name: Option<&str>, yes: bool, host: &Host) -> Result<()> {
                 binaries,
                 ..entry
             });
+            lock.save(&lock_file)?;
             changed = true;
             continue;
         }
@@ -559,8 +575,8 @@ pub(super) fn update(name: Option<&str>, yes: bool, host: &Host) -> Result<()> {
         if !apply_update(&n, &old, &new, yes, &dir) {
             continue;
         }
-        git(Some(&dir), &["reset", "--quiet", "--hard", "FETCH_HEAD"])?;
         let binaries = super::binaries::fetch_for(&new, &data)?;
+        git(Some(&dir), &["reset", "--quiet", "--hard", "FETCH_HEAD"])?;
         lock.set(LockEntry {
             version: new.version.clone(),
             rev: upstream,
@@ -569,6 +585,7 @@ pub(super) fn update(name: Option<&str>, yes: bool, host: &Host) -> Result<()> {
             binaries,
             ..entry
         });
+        lock.save(&lock_file)?;
         changed = true;
     }
     lock.save(&lock_file)?;
@@ -628,11 +645,11 @@ pub(super) fn link(dir: &Path, host: &Host) -> Result<()> {
     let binaries = match super::binaries::fetch_for(&m, &data) {
         Ok(b) => b,
         Err(e) => {
-            let _ = fs::remove_file(&target);
+            let _ = remove_symlink_dir(&target);
             return Err(e);
         }
     };
-    let mut lock = Lock::load(&lock_file);
+    let mut lock = Lock::load_strict(&lock_file).map_err(anyhow::Error::msg)?;
     lock.set(LockEntry {
         name: m.name.clone(),
         version: m.version.clone(),

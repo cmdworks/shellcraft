@@ -9,17 +9,22 @@ fn block(body: &str) -> String {
     format!("{MARK_BEGIN}\n{}\n{MARK_END}\n", body.trim_end())
 }
 
-/// Byte range of an existing managed block, including its trailing newline.
+/// Byte range of an existing managed block (matching whole lines only), including its trailing newline.
 fn find(rc: &str) -> Option<(usize, usize)> {
-    let start = rc.find(MARK_BEGIN)?;
-    let end_rel = rc[start..].find(MARK_END)?;
-    let mut end = start + end_rel + MARK_END.len();
-    if rc[end..].starts_with("\r\n") {
-        end += 2;
-    } else if rc[end..].starts_with('\n') {
-        end += 1;
+    let mut start = None;
+    let mut offset = 0;
+    for line in rc.split_inclusive('\n') {
+        let stripped = line.trim_end_matches(['\r', '\n']);
+        if start.is_none() {
+            if stripped == MARK_BEGIN {
+                start = Some(offset);
+            }
+        } else if stripped == MARK_END {
+            return Some((start?, offset + line.len()));
+        }
+        offset += line.len();
     }
-    Some((start, end))
+    None
 }
 
 /// Insert the block, or replace the existing one. Everything else is kept as is.
@@ -36,9 +41,14 @@ pub fn upsert(rc: &str, body: &str) -> String {
 /// Remove the managed block (and one blank line before it). Returns `None` if absent.
 pub fn remove(rc: &str) -> Option<String> {
     let (s, e) = find(rc)?;
-    let head = rc[..s]
-        .strip_suffix("\n\n")
-        .map_or(&rc[..s], |h| &rc[..h.len() + 1]);
+    let prefix = &rc[..s];
+    let head = if let Some(h) = prefix.strip_suffix("\r\n\r\n") {
+        &rc[..h.len() + 2]
+    } else if let Some(h) = prefix.strip_suffix("\n\n") {
+        &rc[..h.len() + 1]
+    } else {
+        prefix
+    };
     Some(format!("{head}{}", &rc[e..]))
 }
 

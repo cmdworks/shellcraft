@@ -103,7 +103,9 @@ pub fn store(cache_file: &Path, config_file: &Path, config: &Config) -> std::io:
     let local = source_id(&Config::local_override_path(config_file)).ok();
     let bytes = encode_with_local(config, source, local)
         .ok_or_else(|| std::io::Error::other("cannot serialize config cache"))?;
-    fs::write(cache_file, bytes)
+    let tmp = cache_file.with_extension(format!("tmp{}", std::process::id()));
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, cache_file)
 }
 
 #[cfg(test)]

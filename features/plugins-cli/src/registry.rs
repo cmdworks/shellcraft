@@ -478,7 +478,16 @@ fn set_list(text: &str, key: &str, values: &[String]) -> String {
             .join(", ")
     );
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
-    let Some(h) = lines.iter().position(|l| l.trim() == "[registry]") else {
+    let is_reg = |l: &String| {
+        l.trim()
+            .strip_prefix('[')
+            .and_then(|r| r.split_once(']'))
+            .is_some_and(|(inner, after)| {
+                let a = after.trim();
+                inner.trim() == "registry" && (a.is_empty() || a.starts_with('#'))
+            })
+    };
+    let Some(h) = lines.iter().position(is_reg) else {
         lines.push(String::new());
         lines.push("[registry]".to_string());
         lines.push(value);
@@ -488,13 +497,32 @@ fn set_list(text: &str, key: &str, values: &[String]) -> String {
         .iter()
         .position(|l| l.trim_start().starts_with('['))
         .map_or(lines.len(), |i| h + 1 + i);
-    if let Some(i) = lines[h + 1..end]
-        .iter()
-        .position(|l| l.trim_start().starts_with(key))
-    {
+    let has_unquoted_close = |l: &str| {
+        let mut in_q = false;
+        let mut esc = false;
+        for c in l.chars() {
+            if esc {
+                esc = false;
+                continue;
+            }
+            match c {
+                '\\' if in_q => esc = true,
+                '"' => in_q = !in_q,
+                '#' if !in_q => break,
+                ']' if !in_q => return true,
+                _ => {}
+            }
+        }
+        false
+    };
+    if let Some(i) = lines[h + 1..end].iter().position(|l| {
+        l.trim_start()
+            .strip_prefix(key)
+            .is_some_and(|r| r.trim_start().starts_with('='))
+    }) {
         let start = h + 1 + i;
         let mut stop = start;
-        while !lines[stop].contains(']') && stop + 1 < end {
+        while !has_unquoted_close(&lines[stop]) && stop + 1 < end {
             stop += 1;
         }
         lines.splice(start..=stop, [value]);
@@ -507,8 +535,17 @@ fn set_list(text: &str, key: &str, values: &[String]) -> String {
 /// Edit a list in `[registry]` (`sources` or `keys`) of the config file.
 fn edit_list(host: &Host, key: &str, f: impl FnOnce(&mut Vec<String>) -> Result<()>) -> Result<()> {
     let path = host.config_path;
-    let text = fs::read_to_string(path).unwrap_or_default();
-    let cfg = Config::from_toml(&text).unwrap_or_default();
+    let text = match fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    let cfg = if text.trim().is_empty() {
+        Config::default()
+    } else {
+        Config::from_toml(&text)
+            .with_context(|| format!("parsing {} before editing [registry]", path.display()))?
+    };
     let mut list = if key == "keys" {
         cfg.registry.keys
     } else {

@@ -48,14 +48,23 @@ pub enum HeadState {
 
 /// Resolve `HEAD` to its commit OID, or `Unborn` on a freshly initialised repository.
 pub fn resolve_head(gitdir: &Path, common: &Path) -> Option<HeadState> {
-    let head = fs::read_to_string(gitdir.join("HEAD")).ok()?;
-    let head = head.trim();
-    if let Some(refname) = head.strip_prefix("ref:") {
+    let mut cur = fs::read_to_string(gitdir.join("HEAD")).ok()?;
+    for _ in 0..8 {
+        let trimmed = cur.trim();
+        let Some(refname) = trimmed.strip_prefix("ref:") else {
+            return parse_oid_hex(trimmed).map(HeadState::Commit);
+        };
         let refname = refname.trim();
+        let mut found = None;
         for base in [gitdir, common] {
             if let Ok(t) = fs::read_to_string(base.join(refname)) {
-                return parse_oid_hex(&t).map(HeadState::Commit);
+                found = Some(t);
+                break;
             }
+        }
+        if let Some(t) = found {
+            cur = t;
+            continue;
         }
         if let Ok(packed) = fs::read_to_string(common.join("packed-refs")) {
             for line in packed.lines() {
@@ -72,8 +81,10 @@ pub fn resolve_head(gitdir: &Path, common: &Path) -> Option<HeadState> {
         }
         return Some(HeadState::Unborn);
     }
-    parse_oid_hex(head).map(HeadState::Commit)
+    None
 }
+
+const MAX_TREE_DEPTH: u8 = 64;
 
 /// Collect every tracked blob/symlink/gitlink `(path -> oid)` in `HEAD`'s commit tree.
 pub fn head_tree_entries(
@@ -89,7 +100,15 @@ pub fn head_tree_entries(
         .find_map(|l| l.strip_prefix("tree "))?;
     let tree_oid = parse_oid_hex(tree_hex)?;
     let mut out = HashMap::new();
-    walk_tree(common, &mut packs, &tree_oid, "", max_entries, &mut out)?;
+    walk_tree(
+        common,
+        &mut packs,
+        &tree_oid,
+        "",
+        max_entries,
+        MAX_TREE_DEPTH,
+        &mut out,
+    )?;
     Some(out)
 }
 
@@ -99,8 +118,12 @@ fn walk_tree(
     tree_oid: &Oid,
     prefix: &str,
     max_entries: usize,
+    depth: u8,
     out: &mut HashMap<String, Oid>,
 ) -> Option<()> {
+    if depth == 0 {
+        return None;
+    }
     let data = read_object(common, packs, tree_oid)?;
     let mut pos = 0;
     while pos < data.len() {
@@ -119,7 +142,15 @@ fn walk_tree(
             format!("{prefix}/{name}")
         };
         if mode == "40000" || mode == "040000" {
-            walk_tree(common, packs, &entry_oid, &path, max_entries, out)?;
+            walk_tree(
+                common,
+                packs,
+                &entry_oid,
+                &path,
+                max_entries,
+                depth - 1,
+                out,
+            )?;
         } else {
             if out.len() >= max_entries {
                 return None;
@@ -131,12 +162,24 @@ fn walk_tree(
 }
 
 fn read_object(common: &Path, packs: &mut [PackIndex], oid: &Oid) -> Option<Vec<u8>> {
+    read_object_depth(common, packs, oid, MAX_DELTA_DEPTH)
+}
+
+fn read_object_depth(
+    common: &Path,
+    packs: &mut [PackIndex],
+    oid: &Oid,
+    depth: u8,
+) -> Option<Vec<u8>> {
+    if depth == 0 {
+        return None;
+    }
     if let Some(v) = read_loose(common, oid) {
         return Some(v);
     }
     for i in 0..packs.len() {
         if let Some(offset) = packs[i].find(oid) {
-            return read_pack_at(common, packs, i, offset, MAX_DELTA_DEPTH);
+            return read_pack_at(common, packs, i, offset, depth);
         }
     }
     None
@@ -197,28 +240,29 @@ impl PackIndex {
         };
         let hi = self.u32_at(8 + first * 4)? as usize;
         let total = self.u32_at(8 + 255 * 4)? as usize;
-        let names_off = 8 + 256 * 4;
-        let crc_off = names_off + total * 20;
-        let off32_off = crc_off + total * 4;
-        let off64_off = off32_off + total * 4;
+        let names_off: usize = 8 + 256 * 4;
+        let crc_off = names_off.checked_add(total.checked_mul(20)?)?;
+        let off32_off = crc_off.checked_add(total.checked_mul(4)?)?;
+        let off64_off = off32_off.checked_add(total.checked_mul(4)?)?;
 
         let (mut left, mut right) = (lo, hi);
         while left < right {
             let mid = left + (right - left) / 2;
-            let entry = self
-                .idx
-                .get(names_off + mid * 20..names_off + (mid + 1) * 20)?;
+            let e_start = names_off.checked_add(mid.checked_mul(20)?)?;
+            let e_end = e_start.checked_add(20)?;
+            let entry = self.idx.get(e_start..e_end)?;
             match entry.cmp(oid) {
                 std::cmp::Ordering::Less => left = mid + 1,
                 std::cmp::Ordering::Greater => right = mid,
                 std::cmp::Ordering::Equal => {
-                    let raw = self.u32_at(off32_off + mid * 4)?;
+                    let raw = self.u32_at(off32_off.checked_add(mid.checked_mul(4)?)?)?;
                     if raw & 0x8000_0000 == 0 {
                         return Some(u64::from(raw));
                     }
                     let i64_idx = (raw & 0x7fff_ffff) as usize;
-                    let hi32 = u64::from(self.u32_at(off64_off + i64_idx * 8)?);
-                    let lo32 = u64::from(self.u32_at(off64_off + i64_idx * 8 + 4)?);
+                    let off64 = off64_off.checked_add(i64_idx.checked_mul(8)?)?;
+                    let hi32 = u64::from(self.u32_at(off64)?);
+                    let lo32 = u64::from(self.u32_at(off64.checked_add(4)?)?);
                     return Some((hi32 << 32) | lo32);
                 }
             }
@@ -243,10 +287,13 @@ fn read_pack_at(
     f.read_exact(&mut b).ok()?;
     let kind = (b[0] >> 4) & 0x07;
     let mut size = u64::from(b[0] & 0x0f);
-    let mut shift = 4;
+    let mut shift: u32 = 4;
     while b[0] & 0x80 != 0 {
+        if shift >= 64 {
+            return None;
+        }
         f.read_exact(&mut b).ok()?;
-        size |= u64::from(b[0] & 0x7f) << shift;
+        size |= u64::from(b[0] & 0x7f).checked_shl(shift)?;
         shift += 7;
     }
     if size > MAX_OBJECT_BYTES {
@@ -260,7 +307,7 @@ fn read_pack_at(
             let mut back = u64::from(b[0] & 0x7f);
             while b[0] & 0x80 != 0 {
                 f.read_exact(&mut b).ok()?;
-                back = ((back + 1) << 7) | u64::from(b[0] & 0x7f);
+                back = back.checked_add(1)?.checked_shl(7)? | u64::from(b[0] & 0x7f);
             }
             let delta = inflate_stream(f, size)?;
             let base_off = offset.checked_sub(back)?;
@@ -272,7 +319,7 @@ fn read_pack_at(
             let mut base_oid = [0u8; 20];
             f.read_exact(&mut base_oid).ok()?;
             let delta = inflate_stream(f, size)?;
-            let base = read_object(common, packs, &base_oid)?;
+            let base = read_object_depth(common, packs, &base_oid, depth - 1)?;
             apply_delta(&base, &delta)
         }
         _ => None,
@@ -290,11 +337,14 @@ fn inflate_stream(f: &mut File, expected: u64) -> Option<Vec<u8>> {
 
 fn read_varint(data: &[u8], pos: &mut usize) -> Option<usize> {
     let mut val = 0usize;
-    let mut shift = 0;
+    let mut shift: u32 = 0;
     loop {
+        if shift >= usize::BITS {
+            return None;
+        }
         let b = *data.get(*pos)?;
         *pos += 1;
-        val |= ((b & 0x7f) as usize) << shift;
+        val |= ((b & 0x7f) as usize).checked_shl(shift)?;
         if b & 0x80 == 0 {
             return Some(val);
         }

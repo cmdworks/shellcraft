@@ -26,11 +26,17 @@ fn hygiene_warnings(dir: &Path, m: &shellcraft_plugin::manifest::Manifest) -> Ve
             if p.file_name().is_some_and(|n| n == ".git") {
                 continue;
             }
-            if p.is_dir() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
                 stack.push(p);
                 continue;
             }
-            let Ok(md) = fs::metadata(&p) else {
+            let Ok(md) = fs::symlink_metadata(&p) else {
                 continue;
             };
             total_bytes += md.len();
@@ -241,16 +247,28 @@ pub(super) fn check(path: &Path) -> Result<()> {
             );
             continue;
         };
+        let stdout = child.stdout.take();
+        let reader = std::thread::spawn(move || -> String {
+            let Some(mut so) = stdout else {
+                return String::new();
+            };
+            use std::io::Read as _;
+            let mut buf = Vec::new();
+            let _ = (&mut so).take(64 * 1024).read_to_end(&mut buf);
+            let _ = std::io::copy(&mut so, &mut std::io::sink());
+            String::from_utf8_lossy(&buf).into_owned()
+        });
         let status =
             match wait_timeout(&mut child, Duration::from_secs(2), Duration::from_millis(5))? {
                 true => child.wait().ok(),
                 false => None,
             };
         let ms = start.elapsed().as_millis();
-        let mut out = String::new();
-        if let Some(mut so) = child.stdout.take() {
-            let _ = std::io::Read::read_to_string(&mut so, &mut out);
-        }
+        let out = if status.is_some() {
+            reader.join().unwrap_or_default()
+        } else {
+            String::new()
+        };
         match status {
             None => report(false, format!("segment {id}: timed out after 2 s")),
             Some(s) if !s.success() => report(false, format!("segment {id}: exited with {s}")),

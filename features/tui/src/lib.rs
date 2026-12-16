@@ -6,7 +6,7 @@ pub mod edit;
 pub mod state;
 
 use anyhow::Result;
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind};
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 pub use state::{App, Key, Outcome, Plan, PluginInfo, Snapshot};
 
 /// Run the manager on the terminal until the user applies or cancels.
@@ -19,6 +19,12 @@ pub fn run(snapshot: Snapshot) -> Result<Outcome> {
             if let Event::Key(k) = event::read()? {
                 if k.kind != KeyEventKind::Press {
                     continue;
+                }
+                if k.modifiers.contains(KeyModifiers::CONTROL)
+                    && matches!(k.code, KeyCode::Char('c' | 'C'))
+                {
+                    app.outcome = Some(Outcome::Cancelled);
+                    break;
                 }
                 let key = match k.code {
                     KeyCode::Up => Key::Up,

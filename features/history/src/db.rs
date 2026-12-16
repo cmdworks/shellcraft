@@ -98,16 +98,31 @@ impl Db {
         Ok(db)
     }
 
+    fn in_tx<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.conn.execute_batch("BEGIN")?;
+        match f() {
+            Ok(v) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(v)
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        }
+    }
+
     fn import_legacy(&self, tsv: &Path) -> Result<()> {
         let Ok(bytes) = fs::read(tsv) else {
             return Ok(());
         };
         let text = String::from_utf8_lossy(&bytes);
-        self.conn.execute_batch("BEGIN")?;
-        for r in text.lines().filter_map(parse_legacy_line) {
-            self.add(&r)?;
-        }
-        self.conn.execute_batch("COMMIT")?;
+        self.in_tx(|| {
+            for r in text.lines().filter_map(parse_legacy_line) {
+                self.add(&r)?;
+            }
+            Ok(())
+        })?;
         let _ = fs::rename(tsv, tsv.with_extension("tsv.imported"));
         Ok(())
     }
@@ -180,9 +195,9 @@ impl Db {
             "SELECT cmd FROM history
              WHERE cmd >= ?1 AND cmd < ?2 AND exit = 0 AND length(cmd) > length(?1)
                AND instr(cmd, char(10)) = 0
-             ORDER BY (cwd = ?3) DESC, id DESC LIMIT 1",
+             ORDER BY (?3 IS NOT NULL AND cwd = ?3) DESC, id DESC LIMIT 1",
         )?;
-        let mut rows = stmt.query(params![prefix, upper, cwd.unwrap_or("")])?;
+        let mut rows = stmt.query(params![prefix, upper, cwd])?;
         Ok(rows.next()?.map(|r| r.get(0)).transpose()?)
     }
 
@@ -191,7 +206,8 @@ impl Db {
     pub fn recent(&self, limit: usize) -> Result<Vec<(String, String)>> {
         let mut stmt = self.conn.prepare(
             "SELECT cwd, cmd FROM history
-             WHERE exit = 0 AND instr(cmd, char(10)) = 0 AND instr(cmd, char(9)) = 0 AND instr(cwd, char(9)) = 0
+             WHERE exit = 0 AND instr(cmd, char(10)) = 0 AND instr(cmd, char(9)) = 0
+               AND instr(cwd, char(9)) = 0 AND instr(cwd, char(10)) = 0
              GROUP BY cwd, cmd ORDER BY MAX(id) DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
@@ -264,9 +280,8 @@ impl Db {
         if records.is_empty() {
             return Ok(0);
         }
-        self.conn.execute_batch("BEGIN")?;
-        let mut added = 0usize;
-        {
+        self.in_tx(|| {
+            let mut added = 0usize;
             let mut exists = self
                 .conn
                 .prepare("SELECT 1 FROM history WHERE ts = ?1 AND cmd = ?2 LIMIT 1")?;
@@ -288,9 +303,8 @@ impl Db {
                     added += 1;
                 }
             }
-        }
-        self.conn.execute_batch("COMMIT")?;
-        Ok(added)
+            Ok(added)
+        })
     }
 
     /// Delete entries matching the given retention rules; returns how many rows were removed.
@@ -342,14 +356,14 @@ impl Db {
         if ids.is_empty() {
             return Ok(0);
         }
-        self.conn.execute_batch("BEGIN")?;
-        let mut del = self.conn.prepare("DELETE FROM history WHERE id = ?1")?;
-        for id in &ids {
-            del.execute(params![id])?;
-        }
-        drop(del);
-        self.conn
-            .execute_batch("COMMIT; PRAGMA wal_checkpoint(TRUNCATE);")?;
+        self.in_tx(|| {
+            let mut del = self.conn.prepare("DELETE FROM history WHERE id = ?1")?;
+            for id in &ids {
+                del.execute(params![id])?;
+            }
+            Ok(())
+        })?;
+        let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
         Ok(ids.len())
     }
 }
