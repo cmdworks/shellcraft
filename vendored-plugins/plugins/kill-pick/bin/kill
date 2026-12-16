@@ -1,0 +1,39 @@
+#!/bin/sh
+# shellcraft kill: fuzzy-pick a running process and send a signal.
+set -eu
+
+sig="TERM"
+query=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -s|--signal) shift; sig="${1:-TERM}" ;;
+    -9) sig="KILL" ;;
+    --query|-q) shift; query="${1:-}" ;;
+    --help|-h)
+      printf 'Usage: shellcraft kill [-s <SIGNAL> | -9] [--query <text>]\n'
+      exit 0
+      ;;
+    *) query="$1" ;;
+  esac
+  shift
+done
+
+items=$(ps -eo pid=,comm=,args= 2>/dev/null | awk '
+  {
+    pid = $1; comm = $2
+    $1 = ""; $2 = ""
+    sub(/^[[:space:]]+/, "")
+    printf "%s\t%s %s\n", pid, comm, $0
+  }
+')
+
+if [ -z "$items" ]; then
+  printf 'no processes found\n' >&2
+  exit 1
+fi
+
+pid=$(printf '%s\n' "$items" | shellcraft pick --meta --query "$query") || exit 1
+[ -n "$pid" ] || exit 1
+
+exec kill -s "$sig" -- "$pid"

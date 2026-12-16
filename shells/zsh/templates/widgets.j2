@@ -25,18 +25,6 @@ if command -v shellcraft >/dev/null; then
     LBUFFER+="$sel"
     zle reset-prompt
   }
-  _sc_task_widget() {
-    local sel
-    sel=$(command shellcraft tasks) || { zle reset-prompt; return 0 }
-    LBUFFER+="$sel"
-    zle reset-prompt
-  }
-  _sc_git_widget() {
-    local sel
-    sel=$(command shellcraft git-pick --print) || { zle reset-prompt; return 0 }
-    LBUFFER+="$sel"
-    zle reset-prompt
-  }
   _sc_sudo_widget() {
     [[ -z $BUFFER ]] && zle up-history
     if [[ $BUFFER == sudo\ * ]]; then
@@ -46,13 +34,11 @@ if command -v shellcraft >/dev/null; then
     fi
     zle end-of-line
   }
-  zle -N _sc_file_widget; zle -N _sc_cd_widget; zle -N _sc_snip_widget; zle -N _sc_task_widget; zle -N _sc_git_widget; zle -N _sc_sudo_widget
+  zle -N _sc_file_widget; zle -N _sc_cd_widget; zle -N _sc_snip_widget; zle -N _sc_sudo_widget
   bindkey '^T' _sc_file_widget
   bindkey '\ec' _sc_cd_widget
   bindkey 'ç' _sc_cd_widget  # Option+C in macOS Terminal
   bindkey '\es' _sc_snip_widget
-  bindkey '\et' _sc_task_widget
-  bindkey '\eg' _sc_git_widget
   bindkey '\eu' _sc_sudo_widget
 fi
 {%- if safety.confirm_dangerous or safety.warn_secrets or (prompt.transient and prompt.builtin) %}

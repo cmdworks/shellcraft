@@ -527,8 +527,8 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
             "{sh} missing warn_secrets guard"
         );
         assert!(
-            body.contains("_sc_snip_widget") && body.contains("_sc_task_widget"),
-            "{sh} missing Alt-S/Alt-T widgets"
+            body.contains("_sc_snip_widget") && body.contains("_sc_sudo_widget"),
+            "{sh} missing Alt-S/Alt-U widgets"
         );
         if Command::new(sh).arg("--version").output().is_ok() {
             assert!(
@@ -565,7 +565,14 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
         "expected PATH_ADD export:\n{path_out}"
     );
 
-    // `shellcraft tasks --list`
+    // Install the official `tasks` plugin and run `shellcraft tasks --list`
+    let inst_tasks = e.run(&["plugin", "add", "tasks", "--yes"]);
+    assert!(
+        inst_tasks.status.success(),
+        "install tasks: {}",
+        text(&inst_tasks.stderr)
+    );
+    let _ = e.run(&["apply", "--shell", "zsh"]);
     std::fs::write(
         proj.join("package.json"),
         "{\"scripts\":{\"dev\":\"vite\",\"build\":\"tsc\"}}\n",
@@ -574,9 +581,16 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
     let tasks_out = Command::new(env!("CARGO_BIN_EXE_shellcraft"))
         .args(["tasks", "--list"])
         .current_dir(&proj)
+        .env("HOME", &e.dir)
+        .env("SHELLCRAFT_CONFIG", e.cfg())
+        .env("XDG_CACHE_HOME", e.dir.join("cache"))
         .output()
         .expect("tasks");
-    assert!(tasks_out.status.success());
+    assert!(
+        tasks_out.status.success(),
+        "tasks failed: {}",
+        text(&tasks_out.stderr)
+    );
     let tasks_txt = text(&tasks_out.stdout);
     assert!(
         tasks_txt.contains("npm run dev") && tasks_txt.contains("npm run build"),
@@ -611,7 +625,12 @@ fn doctor_fix_alias_cli_and_plugin_audit() {
     assert!(custom_fix.status.success());
     assert_eq!(text(&custom_fix.stdout).trim(), "docker compose up -d");
 
-    // `shellcraft ssh --list`
+    // Install the official `ssh-pick` plugin and run `shellcraft ssh --list`
+    assert!(e
+        .run(&["plugin", "add", "ssh-pick", "--yes"])
+        .status
+        .success());
+    let _ = e.run(&["apply", "--shell", "zsh"]);
     std::fs::create_dir_all(e.dir.join(".ssh")).expect("mkdir .ssh");
     std::fs::write(
         e.dir.join(".ssh/config"),

@@ -174,16 +174,6 @@ if command -q shellcraft
     and commandline -i -- $sel
     commandline -f repaint
   end
-  function _sc_task_widget
-    set -l sel (command shellcraft tasks)
-    and commandline -i -- $sel
-    commandline -f repaint
-  end
-  function _sc_git_widget
-    set -l sel (command shellcraft git-pick --print)
-    and commandline -i -- $sel
-    commandline -f repaint
-  end
   function _sc_sudo_widget
     set -l b (commandline)
     if test -z "$b"
@@ -199,8 +189,6 @@ if command -q shellcraft
   bind \ec _sc_cd_widget
   bind ç _sc_cd_widget  # Option+C in macOS Terminal
   bind \es _sc_snip_widget
-  bind \et _sc_task_widget
-  bind \eg _sc_git_widget
   bind \eu _sc_sudo_widget
 end
 
@@ -214,16 +202,6 @@ function reload; exec fish $argv; end
 function c; clear $argv; end
 function ..; cd .. $argv; end
 function ...; cd ../.. $argv; end
-function gs; git status -sb $argv; end
-function gl; git log --oneline --graph --decorate -20 $argv; end
-function gd; git diff $argv; end
-function gds; git diff --staged $argv; end
-function ga; git add $argv; end
-function gc; git commit $argv; end
-function gp; git push $argv; end
-function gpl; git pull --ff-only $argv; end
-function gco; git checkout $argv; end
-function gb; git branch $argv; end
 if command -q shellcraft
     function ls; shellcraft ls $argv; end
     function ll; shellcraft ls -lah $argv; end
@@ -276,15 +254,6 @@ end
 # --- functions ---
 function mkcd
     mkdir -p -- $argv[1]; and cd -- $argv[1]
-end
-function take
-    mkcd $argv[1]
-end
-function copypath
-    command shellcraft copy --pwd
-end
-function copyfile
-    command shellcraft copy -- $argv[1]
 end
 function extract
     if not test -f "$argv[1]"

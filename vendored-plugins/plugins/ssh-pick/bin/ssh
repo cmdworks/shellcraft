@@ -1,0 +1,77 @@
+#!/bin/sh
+# shellcraft ssh: fuzzy-pick an SSH host from ~/.ssh/config and connect.
+set -eu
+
+print_only=0
+list_only=0
+query=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --print|-p) print_only=1 ;;
+    --list|-l) list_only=1 ;;
+    --query|-q) shift; query="${1:-}" ;;
+    --help|-h)
+      printf 'Usage: shellcraft ssh [--list] [--print] [--query <text>]\n'
+      exit 0
+      ;;
+    *) query="$1" ;;
+  esac
+  shift
+done
+
+cfg="${HOME}/.ssh/config"
+if [ ! -f "$cfg" ]; then
+  printf 'no %s found\n' "$cfg" >&2
+  exit 1
+fi
+
+items=$(awk '
+  function flush() {
+    if (host != "") {
+      meta = ""
+      if (user != "") meta = user "@"
+      if (hn != "") meta = meta hn
+      if (port != "") meta = meta ":" port
+      printf "%s\t%s\n", host, meta
+    }
+  }
+  /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+  {
+    key = tolower($1)
+    if (key == "host") {
+      flush()
+      host = ""; hn = ""; user = ""; port = ""
+      for (i = 2; i <= NF; i++) {
+        if ($i !~ /[*?!]/) { host = $i; break }
+      }
+    } else if (key == "match") {
+      flush()
+      host = ""; hn = ""; user = ""; port = ""
+    } else if (host != "") {
+      if (key == "hostname" && hn == "") hn = $2
+      else if (key == "user" && user == "") user = $2
+      else if (key == "port" && port == "") port = $2
+    }
+  }
+  END { flush() }
+' "$cfg")
+
+if [ -z "$items" ]; then
+  printf 'no SSH hosts found in %s\n' "$cfg" >&2
+  exit 1
+fi
+
+if [ "$list_only" -eq 1 ]; then
+  printf '%s\n' "$items"
+  exit 0
+fi
+
+sel=$(printf '%s\n' "$items" | shellcraft pick --meta --query "$query") || exit 1
+[ -n "$sel" ] || exit 1
+
+if [ "$print_only" -eq 1 ]; then
+  printf '%s\n' "$sel"
+else
+  exec ssh -- "$sel"
+fi

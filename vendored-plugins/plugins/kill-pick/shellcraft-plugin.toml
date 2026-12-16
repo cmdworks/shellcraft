@@ -1,0 +1,13 @@
+api = 1
+name = "kill-pick"
+version = "0.1.0"
+description = "Fuzzy-pick a running process and send a signal (`shellcraft kill`)"
+license = "GPL-3.0-or-later"
+
+[command.kill]
+run = "bin/kill"
+about = "Fuzzy-pick a running process and send a signal"
+
+[permissions]
+exec = ["ps", "kill", "shellcraft", "awk"]
+network = false

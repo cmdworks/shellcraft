@@ -1,0 +1,139 @@
+#!/bin/sh
+# shellcraft tasks: discover and fuzzy-pick project tasks (package.json, Makefile, justfile, Cargo.toml).
+set -eu
+
+list_only=0
+run_cmd=0
+query=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --list|-l) list_only=1 ;;
+    --run|-r) run_cmd=1 ;;
+    --query|-q) shift; query="${1:-}" ;;
+    --help|-h)
+      printf 'Usage: shellcraft tasks [--list] [--run] [--query <text>]\n'
+      exit 0
+      ;;
+    *) query="$1" ;;
+  esac
+  shift
+done
+
+# Walk upward to find the nearest project root with a task file.
+root=$(pwd)
+dir="$root"
+found_root=""
+while :; do
+  if [ -f "$dir/package.json" ] || [ -f "$dir/Makefile" ] || [ -f "$dir/makefile" ] || \
+     [ -f "$dir/GNUmakefile" ] || [ -f "$dir/justfile" ] || [ -f "$dir/Justfile" ] || \
+     [ -f "$dir/.justfile" ] || [ -f "$dir/Cargo.toml" ]; then
+    found_root="$dir"
+    break
+  fi
+  parent=$(dirname "$dir")
+  [ "$parent" = "$dir" ] && break
+  dir="$parent"
+done
+
+if [ -z "$found_root" ]; then
+  printf 'no tasks found in %s or parents\n' "$root" >&2
+  exit 1
+fi
+
+discover() {
+  if [ -f "$found_root/package.json" ]; then
+    runner="npm run"
+    [ -f "$found_root/pnpm-lock.yaml" ] && runner="pnpm run"
+    [ -f "$found_root/yarn.lock" ] && runner="yarn"
+    { [ -f "$found_root/bun.lockb" ] || [ -f "$found_root/bun.lock" ]; } && runner="bun run"
+    awk -v r="$runner" '
+      { buf = buf $0 "\n" }
+      END {
+        if (match(buf, /"scripts"[[:space:]]*:[[:space:]]*\{/)) {
+          rest = substr(buf, RSTART + RLENGTH)
+          depth = 1; block = ""
+          for (i = 1; i <= length(rest) && depth > 0; i++) {
+            c = substr(rest, i, 1)
+            if (c == "{") depth++
+            else if (c == "}") { depth--; if (depth == 0) break }
+            block = block c
+          }
+          while (match(block, /"([^"]+)"[[:space:]]*:[[:space:]]*"/)) {
+            k = substr(block, RSTART + 1, RLENGTH - 1)
+            sub(/".*/, "", k)
+            block = substr(block, RSTART + RLENGTH)
+            # advance past value string
+            while (match(block, /^(\\.|[^"\\])*"/)) {
+              block = substr(block, RSTART + RLENGTH)
+              break
+            }
+            if (k != "") {
+              if (k ~ /^[A-Za-z0-9_.:\/-]+$/) arg = k
+              else { gsub(/\047/, "\047\\\047\047", k); arg = "\047" k "\047" }
+              printf "%s %s\t[npm] %s\n", r, arg, k
+            }
+          }
+        }
+      }
+    ' "$found_root/package.json"
+  fi
+
+  for mf in Makefile makefile GNUmakefile; do
+    if [ -f "$found_root/$mf" ]; then
+      awk '
+        /^[A-Za-z0-9_.-]+[[:space:]]*:([^=]|$)/ {
+          t = $1; sub(/:.*/, "", t)
+          if (t !~ /^\./ && !seen[t]++) printf "make %s\t[make] %s\n", t, t
+        }
+      ' "$found_root/$mf"
+      break
+    fi
+  done
+
+  for jf in justfile Justfile .justfile; do
+    if [ -f "$found_root/$jf" ]; then
+      awk '
+        /^\[.*private.*\]/ { priv=1; next }
+        /^[[:space:]]*#/ || /^[[:space:]]*$/ || /^[[:space:]]/ { next }
+        /^@?[A-Za-z0-9_-]+[[:space:]]*.*:([^=]|$)/ {
+          if (priv) { priv=0; next }
+          line = $0; sub(/^@/, "", line); sub(/[[:space:]:].*/, "", line)
+          if (line !~ /^_/ && line !~ /^(set|alias|export|import|mod)$/ && !seen[line]++) {
+            printf "just %s\t[just] %s\n", line, line
+          }
+        }
+      ' "$found_root/$jf"
+      break
+    fi
+  done
+
+  if [ -f "$found_root/Cargo.toml" ]; then
+    printf 'cargo build\t[cargo] build\n'
+    printf 'cargo test\t[cargo] test\n'
+    printf 'cargo check\t[cargo] check\n'
+    printf 'cargo clippy\t[cargo] clippy\n'
+    printf 'cargo run\t[cargo] run\n'
+  fi
+}
+
+items=$(discover)
+if [ -z "$items" ]; then
+  printf 'no tasks found in %s\n' "$found_root" >&2
+  exit 1
+fi
+
+if [ "$list_only" -eq 1 ]; then
+  printf '%s\n' "$items"
+  exit 0
+fi
+
+sel=$(printf '%s\n' "$items" | shellcraft pick --meta --query "$query") || exit 1
+[ -n "$sel" ] || exit 1
+
+if [ "$run_cmd" -eq 1 ]; then
+  cd "$found_root"
+  exec sh -c "$sel"
+else
+  printf '%s\n' "$sel"
+fi

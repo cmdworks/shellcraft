@@ -1,0 +1,46 @@
+#!/bin/sh
+# shellcraft git-pick: fuzzy-pick a git branch or recent commit.
+set -eu
+
+checkout=0
+commits=0
+query=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --checkout|-c) checkout=1 ;;
+    --commits|-l) commits=1 ;;
+    --query|-q) shift; query="${1:-}" ;;
+    --help|-h)
+      printf 'Usage: shellcraft git-pick [--checkout] [--commits] [--query <text>]\n'
+      exit 0
+      ;;
+    *) query="$1" ;;
+  esac
+  shift
+done
+
+if [ "$commits" -eq 1 ]; then
+  items=$(git log --oneline -n 100 --format='%h	%s (%ar)' 2>/dev/null) || {
+    printf 'not a git repository\n' >&2
+    exit 1
+  }
+else
+  items=$(git for-each-ref --sort=-committerdate \
+    --format='%(refname:short)	%(objectname:short) %(subject)' \
+    refs/heads refs/remotes 2>/dev/null | grep -v '^[^	]*/HEAD	' || true)
+fi
+
+if [ -z "$items" ]; then
+  printf 'no git refs found\n' >&2
+  exit 1
+fi
+
+sel=$(printf '%s\n' "$items" | shellcraft pick --meta --query "$query") || exit 1
+[ -n "$sel" ] || exit 1
+
+if [ "$checkout" -eq 1 ]; then
+  exec git checkout "$sel"
+else
+  printf '%s\n' "$sel"
+fi

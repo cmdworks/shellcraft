@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use setup::{alias, apply, channels, env_loader, init, snip, tasks, theme, uninstall, wizard};
+use setup::{alias, apply, channels, env_loader, init, snip, theme, uninstall, wizard};
 use shellcraft_core::paths;
 use shellcraft_plugins_cli::{Host, PluginCmd, RegistryCmd};
 
@@ -94,14 +94,6 @@ enum Command {
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<String>,
     },
-    /// Discover and fuzzy-pick project tasks (package.json, Makefile, justfile, Cargo.toml)
-    Tasks(tasks::TasksArgs),
-    /// Fuzzy-pick an SSH host from ~/.ssh/config and connect
-    Ssh(channels::SshArgs),
-    /// Fuzzy-pick Git branches, commits, or stashes (`Alt-G`)
-    GitPick(channels::GitPickArgs),
-    /// Fuzzy-pick a running process and send a signal
-    Kill(channels::KillArgs),
     /// Copy stdin, a file, or `$PWD` to the system clipboard (with OSC 52 over SSH)
     Copy(channels::CopyArgs),
     /// Print the closest command names in PATH (command-not-found and `fix` use this)
@@ -422,10 +414,6 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Command::Tasks(a) => tasks::run(a),
-        Command::Ssh(a) => channels::run_ssh(a),
-        Command::GitPick(a) => channels::run_git_pick(a),
-        Command::Kill(a) => channels::run_kill(a),
         Command::Copy(a) => channels::run_copy(a),
         Command::Suggest(a) => shellcraft_not_found::run(a),
         Command::Install(a) => with_host(&builtin_commands(), true, |h| {

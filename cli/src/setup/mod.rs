@@ -6,7 +6,6 @@ pub mod channels;
 pub mod env_loader;
 pub mod init;
 pub mod snip;
-pub mod tasks;
 pub mod theme;
 #[cfg(feature = "tui")]
 pub mod tui;

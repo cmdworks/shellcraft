@@ -1,12 +1,11 @@
 # shellcraft plugin registry
-
 [[plugin]]
 name = "base"
-description = "Starter set: git aliases, docker, the nord, dracula and gruvbox themes and cheat sheets"
+description = "Starter set: git aliases, shell helpers, tasks, git-pick, ssh-pick, kill-pick, docker, themes, and cheat sheets"
 kind = "profile"
-version = "0.1.0"
+version = "0.2.0"
 repo = "plugins/base"
-hash = "c36f98600c8a878b3269560ceb7186dfae4217731d412dabbf52d4c43432924b"
+hash = "314e0845c2186d328e6043facb9571c4d83e5996e9b84a279dfeadbb9790880a"
 
 [[plugin]]
 name = "cheats"
@@ -34,11 +33,19 @@ hash = "0318c6923521fd564f9f6c86b483b2d8ea3aacdbbf33170c5439210d3d160a7d"
 
 [[plugin]]
 name = "git-aliases"
-description = "Short git aliases: gs, ga, gc, gp, gl, gd, gco"
+description = "Short git aliases: gs, gl, gd, gds, ga, gc, gp, gpl, gco, gb"
+kind = "feature"
+version = "0.2.0"
+repo = "plugins/git-aliases"
+hash = "a5fcfeef6de72f275b81a0ace9e1676f69bc70aa8209e86ba3fee4ef95ac04f1"
+
+[[plugin]]
+name = "git-pick"
+description = "Interactive git branch and commit fuzzy picker with Alt-G keybinding"
 kind = "feature"
 version = "0.1.0"
-repo = "plugins/git-aliases"
-hash = "ac514d76c90b016e46f37fe7e1f1812eb46499fe6cfb3262f2430b439b25b5cf"
+repo = "plugins/git-pick"
+hash = "1fe6a10bd8089907d7a1a918a58c242e58d474d6fa922d59f090ce36afa1d4f7"
 
 [[plugin]]
 name = "gruvbox"
@@ -47,6 +54,14 @@ kind = "theme"
 version = "0.1.0"
 repo = "themes/gruvbox"
 hash = "0f160f802611810b686cfb0c3d49c166abdae14f87db086822c58b858dcd1ba0"
+
+[[plugin]]
+name = "kill-pick"
+description = "Fuzzy-pick a running process and send a signal (`shellcraft kill`)"
+kind = "feature"
+version = "0.1.0"
+repo = "plugins/kill-pick"
+hash = "d4c6d95bcbecddd7b94955b34326737fa831eb2f2c49a039877e0159aa46dbeb"
 
 [[plugin]]
 name = "nord"
@@ -63,3 +78,27 @@ kind = "theme"
 version = "0.1.0"
 repo = "themes/passionp"
 hash = "eaeedf49ac78e6c49d7c3625a1f24ee69001538feacb06404268ac8f43d5917c"
+
+[[plugin]]
+name = "shell-helpers"
+description = "Convenience shell helpers: take (mkdir + cd), copypath, and copyfile"
+kind = "feature"
+version = "0.1.0"
+repo = "plugins/shell-helpers"
+hash = "96b28cfd7e18a2d82e1c725d280060145576b499279d454b22eadfef6fc4f490"
+
+[[plugin]]
+name = "ssh-pick"
+description = "Fuzzy-pick an SSH host from ~/.ssh/config and connect (`shellcraft ssh`)"
+kind = "feature"
+version = "0.1.0"
+repo = "plugins/ssh-pick"
+hash = "70982139e61385ff56aa2279bfcf3a6f72a2421e4c39b341b14ca37a126a125f"
+
+[[plugin]]
+name = "tasks"
+description = "Discover and fuzzy-pick project tasks (package.json, Makefile, justfile, Cargo.toml) with Alt-T"
+kind = "feature"
+version = "0.1.0"
+repo = "plugins/tasks"
+hash = "4d1c9c1e7145a167d0c22a79dd99df799bcca6473c7ecc36a2eeccb414958784"

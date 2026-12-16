@@ -1,7 +1,19 @@
 api = 1
 name = "base"
-version = "0.1.0"
-description = "Starter set: git aliases, docker, the nord, dracula and gruvbox themes and cheat sheets"
-license = "MIT"
+version = "0.2.0"
+description = "Starter set: git aliases, shell helpers, tasks, git-pick, ssh-pick, kill-pick, docker, themes, and cheat sheets"
+license = "GPL-3.0-or-later"
 kind = "profile"
-requires = ["git-aliases", "docker", "nord", "dracula", "gruvbox", "cheats"]
+requires = [
+  "git-aliases",
+  "shell-helpers",
+  "tasks",
+  "git-pick",
+  "ssh-pick",
+  "kill-pick",
+  "docker",
+  "nord",
+  "dracula",
+  "gruvbox",
+  "cheats",
+]

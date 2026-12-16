@@ -1,13 +1,3 @@
-function gs { git status -sb @args }
-function gl { git log --oneline --graph --decorate -20 @args }
-function gd { git diff @args }
-function gds { git diff --staged @args }
-function ga { git add @args }
-function gc { git commit @args }
-function gp { git push @args }
-function gpl { git pull --ff-only @args }
-function gco { git checkout @args }
-function gb { git branch @args }
 {% for name, value in aliases|items %}{% if '#' in value or '\n' in value or '}' in value %}function {{ name }} {
     {{ value }}
 }{% else %}function {{ name }} { {{ value }} @args }{% endif %}

@@ -213,16 +213,6 @@ if command -q shellcraft
     and commandline -i -- $sel
     commandline -f repaint
   end
-  function _sc_task_widget
-    set -l sel (command shellcraft tasks)
-    and commandline -i -- $sel
-    commandline -f repaint
-  end
-  function _sc_git_widget
-    set -l sel (command shellcraft git-pick --print)
-    and commandline -i -- $sel
-    commandline -f repaint
-  end
   function _sc_sudo_widget
     set -l b (commandline)
     if test -z "$b"
@@ -238,8 +228,6 @@ if command -q shellcraft
   bind \ec _sc_cd_widget
   bind ç _sc_cd_widget  # Option+C in macOS Terminal
   bind \es _sc_snip_widget
-  bind \et _sc_task_widget
-  bind \eg _sc_git_widget
   bind \eu _sc_sudo_widget
 {%- if shell.alias_hints and aliases %}
   function _sc_alias_hint --on-event fish_preexec

@@ -1,0 +1,10 @@
+api = 1
+name = "shell-helpers"
+version = "0.1.0"
+description = "Convenience shell helpers: take (mkdir + cd), copypath, and copyfile"
+license = "GPL-3.0-or-later"
+
+[snippets]
+zsh = "snippets/init.zsh"
+bash = "snippets/init.bash"
+fish = "snippets/init.fish"

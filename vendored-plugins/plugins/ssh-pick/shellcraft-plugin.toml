@@ -1,0 +1,13 @@
+api = 1
+name = "ssh-pick"
+version = "0.1.0"
+description = "Fuzzy-pick an SSH host from ~/.ssh/config and connect (`shellcraft ssh`)"
+license = "GPL-3.0-or-later"
+
+[command.ssh]
+run = "bin/ssh"
+about = "Fuzzy-pick an SSH host from ~/.ssh/config and connect"
+
+[permissions]
+exec = ["ssh", "shellcraft", "awk"]
+network = true

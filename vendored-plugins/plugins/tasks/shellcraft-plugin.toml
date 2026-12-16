@@ -1,0 +1,18 @@
+api = 1
+name = "tasks"
+version = "0.1.0"
+description = "Discover and fuzzy-pick project tasks (package.json, Makefile, justfile, Cargo.toml) with Alt-T"
+license = "GPL-3.0-or-later"
+
+[command.tasks]
+run = "bin/tasks"
+about = "Discover and fuzzy-pick project tasks (package.json, Makefile, justfile, Cargo.toml)"
+
+[snippets]
+zsh = "snippets/init.zsh"
+bash = "snippets/init.bash"
+fish = "snippets/init.fish"
+
+[permissions]
+exec = ["shellcraft", "awk", "sh"]
+network = false

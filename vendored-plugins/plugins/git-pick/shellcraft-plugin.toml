@@ -1,0 +1,18 @@
+api = 1
+name = "git-pick"
+version = "0.1.0"
+description = "Interactive git branch and commit fuzzy picker with Alt-G keybinding"
+license = "GPL-3.0-or-later"
+
+[command.git-pick]
+run = "bin/git-pick"
+about = "Fuzzy-pick a git branch or commit"
+
+[snippets]
+zsh = "snippets/init.zsh"
+bash = "snippets/init.bash"
+fish = "snippets/init.fish"
+
+[permissions]
+exec = ["git", "shellcraft"]
+network = false
