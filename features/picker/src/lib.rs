@@ -106,6 +106,10 @@ fn action(k: KeyEvent) -> Action {
 
 /// Terminal display columns occupied by `c` (0 for control/combining marks, 2 for wide CJK/emoji,
 /// 1 otherwise).
+fn display_width(s: &str) -> usize {
+    s.chars().map(char_width).sum()
+}
+
 fn char_width(c: char) -> usize {
     let u = c as u32;
     if c.is_control()
@@ -523,7 +527,7 @@ pub fn interactive_stream_with_meta(
                 if cur_meta.is_empty() {
                     base
                 } else {
-                    let meta_budget = total_cols.saturating_sub(base.len() + 14);
+                    let meta_budget = total_cols.saturating_sub(display_width(&base) + 14);
                     if meta_budget >= 8 {
                         format!("{base}  {}", truncate(cur_meta, meta_budget))
                     } else {
@@ -533,7 +537,8 @@ pub fn interactive_stream_with_meta(
             } else {
                 format!("  {}/{}{suffix}", ranked.len(), items.len())
             };
-            let q_budget = total_cols.saturating_sub(3 + counts.len()).max(1);
+            let counts = truncate(&counts, total_cols.saturating_sub(3));
+            let q_budget = total_cols.saturating_sub(2 + display_width(&counts)).max(1);
             let q_shown = tail_cols(&query, q_budget);
             queue!(
                 tty,

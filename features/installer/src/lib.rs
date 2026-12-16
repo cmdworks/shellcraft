@@ -24,8 +24,22 @@ const TOOLS: &[(&str, &str, &str, &str, &str)] = &[
 ];
 
 fn in_path(bin: &str, path: &str) -> bool {
-    path.split(':')
-        .any(|d| !d.is_empty() && Path::new(d).join(bin).is_file())
+    std::env::split_paths(path)
+        .filter(|d| !d.as_os_str().is_empty())
+        .any(|d| {
+            let p = d.join(bin);
+            std::fs::metadata(&p).is_ok_and(|m| {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt as _;
+                    m.is_file() && m.permissions().mode() & 0o111 != 0
+                }
+                #[cfg(not(unix))]
+                {
+                    m.is_file()
+                }
+            })
+        })
 }
 
 /// First package manager of `os` whose program is on `path`.
@@ -179,6 +193,13 @@ mod tests {
         let p = dir.to_str().expect("utf8");
         assert_eq!(detect(p, Os::Linux), None);
         std::fs::write(dir.join("pacman"), "").expect("write");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_eq!(detect(p, Os::Linux), None, "non-executable file is ignored");
+            std::fs::set_permissions(dir.join("pacman"), std::fs::Permissions::from_mode(0o755))
+                .expect("chmod");
+        }
         assert_eq!(detect(p, Os::Linux), Some(Manager::Pacman));
         assert_eq!(detect(p, Os::MacOs), None, "pacman is not tried on macOS");
         let _ = std::fs::remove_dir_all(&dir);

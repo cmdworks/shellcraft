@@ -3,7 +3,7 @@ if command -v shellcraft >/dev/null; then
   _sc_hist_n=
   _sc_ms=0
   if (( BASH_VERSINFO[0] >= 5 )); then
-    {% raw %}PS0="${PS0-}\${_sc_z:0:\$(( _sc_t0 = \${EPOCHREALTIME/./} / 1000, 0 ))}"{% endraw %}
+    {% raw %}PS0="${PS0-}\${_sc_z:0:\$(( _sc_t0 = 10#\${EPOCHREALTIME/[.,]/} / 1000, 0 ))}"{% endraw %}
   fi
 {%- if prompt.shell_integration %}
   PS0="${PS0-}"$'\e]133;C\a'
@@ -16,7 +16,7 @@ if command -v shellcraft >/dev/null; then
     printf '\e]133;D;%d\a\e]7;file://%s%s\a\e]133;A\a' "$ec" "${HOSTNAME:-localhost}" "${PWD// /%20}"
 {%- endif %}
     if [ -n "${_sc_t0-}" ]; then
-      _sc_ms=$(( ${EPOCHREALTIME/./} / 1000 - _sc_t0 ))
+      _sc_ms=$(( 10#${EPOCHREALTIME/[.,]/} / 1000 - _sc_t0 ))
       (( _sc_ms < 0 )) && _sc_ms=0
       unset _sc_t0
     fi

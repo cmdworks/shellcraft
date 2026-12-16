@@ -51,7 +51,7 @@ $env.PROMPT_MULTILINE_INDICATOR = "::: "
 }
 {% else %}$env.PROMPT_COMMAND_RIGHT = ""
 {% endif %}$env.PROMPT_COMMAND = {||
-    let remote = if ($env.SSH_CONNECTION? | is-not-empty) { ["--remote" $"($env.USER? | default '')@(^hostname -s | str trim)"] } else { [] }
+    let remote = if ($env.SSH_CONNECTION? | is-not-empty) { ["--remote" $"($env.USER? | default ($env.USERNAME? | default ''))@(sys host | get hostname | split row '.' | first)"] } else { [] }
     ^shellcraft prompt --shell nu --status ($env.LAST_EXIT_CODE? | default 0) --duration ($env.CMD_DURATION_MS? | default 0 | into int) --jobs (job list | length) ...$remote
 }
 {% endif %}

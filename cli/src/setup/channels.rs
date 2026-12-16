@@ -99,7 +99,10 @@ pub fn parse_ssh_config_file(path: &Path, depth: usize, out: &mut BTreeMap<Strin
                                         if p.is_file() {
                                             if let Some(n) = p.file_name().and_then(|x| x.to_str())
                                             {
-                                                if n.starts_with(pre) && n.ends_with(suf) {
+                                                if n.len() >= pre.len() + suf.len()
+                                                    && n.starts_with(pre)
+                                                    && n.ends_with(suf)
+                                                {
                                                     parse_ssh_config_file(&p, depth + 1, out);
                                                 }
                                             }
@@ -110,6 +113,9 @@ pub fn parse_ssh_config_file(path: &Path, depth: usize, out: &mut BTreeMap<Strin
                         }
                     }
                 }
+            }
+            "match" => {
+                current.clear();
             }
             "host" => {
                 current.clear();

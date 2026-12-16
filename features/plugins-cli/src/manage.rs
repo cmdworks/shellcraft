@@ -536,6 +536,15 @@ pub(super) fn update(name: Option<&str>, yes: bool, host: &Host) -> Result<()> {
                 let _ = fs::remove_dir_all(&tmp);
                 bail!("{n}: the new manifest is named `{}`", new.name);
             }
+            let conflicts = command_conflicts(&new, &cache_dir()?, host.builtin_commands);
+            if !conflicts.is_empty() {
+                let _ = fs::remove_dir_all(&tmp);
+                bail!("cannot update {n}: {}", conflicts.join("; "));
+            }
+            if let Err(e) = check_requirements(&new, &data, &lock) {
+                let _ = fs::remove_dir_all(&tmp);
+                return Err(e);
+            }
             if !apply_update(&n, &old, &new, yes, &tmp) {
                 let _ = fs::remove_dir_all(&tmp);
                 continue;
@@ -572,6 +581,11 @@ pub(super) fn update(name: Option<&str>, yes: bool, host: &Host) -> Result<()> {
         if new.name != n {
             bail!("{n}: the new manifest is named `{}`", new.name);
         }
+        let conflicts = command_conflicts(&new, &cache_dir()?, host.builtin_commands);
+        if !conflicts.is_empty() {
+            bail!("cannot update {n}: {}", conflicts.join("; "));
+        }
+        check_requirements(&new, &data, &lock)?;
         if !apply_update(&n, &old, &new, yes, &dir) {
             continue;
         }

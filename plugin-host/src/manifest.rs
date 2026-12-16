@@ -468,8 +468,12 @@ impl Manifest {
     /// The prebuilt binaries to install on `target` (one per name), and the names that have no
     /// build for it.
     pub fn binaries_for<'a>(&'a self, target: &str) -> (Vec<&'a BinaryDef>, Vec<&'a str>) {
-        let mut names: Vec<&str> = self.binary.iter().map(|b| b.name.as_str()).collect();
-        names.dedup();
+        let mut names: Vec<&str> = Vec::new();
+        for b in &self.binary {
+            if !names.contains(&b.name.as_str()) {
+                names.push(b.name.as_str());
+            }
+        }
         let mut have = Vec::new();
         let mut missing = Vec::new();
         for n in names {

@@ -28,11 +28,14 @@ pub fn var(env: &dyn Fn(&str) -> Option<String>, key: &str) -> Option<String> {
     env(key).filter(|v| !v.is_empty())
 }
 
-/// `$XDG_CONFIG_HOME`, else `$HOME/.config`.
+/// `$XDG_CONFIG_HOME`, else `$HOME/.config` (or `%USERPROFILE%\.config` on Windows).
 pub fn config_home(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     match var(env, "XDG_CONFIG_HOME") {
         Some(x) => Some(PathBuf::from(x)),
-        None => Some(PathBuf::from(var(env, "HOME")?).join(".config")),
+        None => {
+            let home = var(env, "HOME").or_else(|| var(env, "USERPROFILE"))?;
+            Some(PathBuf::from(home).join(".config"))
+        }
     }
 }
 
@@ -110,6 +113,7 @@ pub trait ShellEmitter {
             config
                 .installed
                 .iter()
+                .filter(|p| config.plugin.get(&p.name).map_or(true, |s| s.enabled))
                 .flat_map(|p| p.slots.iter())
                 .filter(|s| s.slot == slot && s.position == position)
                 .map(|s| s.text.trim_end_matches('\n').to_string())

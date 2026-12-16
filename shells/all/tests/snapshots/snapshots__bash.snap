@@ -13,7 +13,7 @@ HISTFILESIZE=5000
 HISTCONTROL=ignoreboth:erasedups
 shopt -s histappend checkwinsize cdspell
 shopt -s autocd 2>/dev/null
-case ";${PROMPT_COMMAND-};" in *";history -a;"*) ;; *) PROMPT_COMMAND="history -a${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;; esac
+case ";${PROMPT_COMMAND-};" in *";history -a;"*) ;; *) PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND;}history -a" ;; esac
 
 # --- environment ---
 # Homebrew: same variables as `brew shellenv`, without spawning brew (about 10 ms)
@@ -115,14 +115,14 @@ if command -v shellcraft >/dev/null; then
   _sc_hist_n=
   _sc_ms=0
   if (( BASH_VERSINFO[0] >= 5 )); then
-    PS0="${PS0-}\${_sc_z:0:\$(( _sc_t0 = \${EPOCHREALTIME/./} / 1000, 0 ))}"
+    PS0="${PS0-}\${_sc_z:0:\$(( _sc_t0 = 10#\${EPOCHREALTIME/[.,]/} / 1000, 0 ))}"
   fi
   _sc_hist_hook() {
     local ec=$? line
     _sc_ec=$ec
     _sc_ms=0
     if [ -n "${_sc_t0-}" ]; then
-      _sc_ms=$(( ${EPOCHREALTIME/./} / 1000 - _sc_t0 ))
+      _sc_ms=$(( 10#${EPOCHREALTIME/[.,]/} / 1000 - _sc_t0 ))
       (( _sc_ms < 0 )) && _sc_ms=0
       unset _sc_t0
     fi

@@ -62,7 +62,7 @@ pub(crate) fn build<'a, E: ShellEmitter + ?Sized>(
         for (name, bin) in TOOLS {
             let has_builtin_prompt = matches!(
                 emitter.kind(),
-                ShellKind::Zsh | ShellKind::Bash | ShellKind::Fish
+                ShellKind::Zsh | ShellKind::Bash | ShellKind::Fish | ShellKind::Pwsh
             );
             if name == "starship" && config.prompt.builtin && has_builtin_prompt {
                 continue; // the built-in prompt replaces it

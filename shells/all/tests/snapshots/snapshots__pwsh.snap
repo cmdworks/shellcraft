@@ -9,7 +9,6 @@ try { Set-PSReadLineOption -PredictionSource History -PredictionViewStyle Inline
 $env:PATH = (Join-Path $HOME '.local/bin') + [IO.Path]::PathSeparator + $env:PATH
 $env:EDITOR = 'nvim'
 $env:GREETING = 'it''s here'
-if (Get-Command starship -ErrorAction SilentlyContinue) { Invoke-Expression (& { (starship init powershell --print-full-init | Out-String) }) }
 if (Get-Command zoxide -ErrorAction SilentlyContinue) { Invoke-Expression (& { (zoxide init powershell | Out-String) }) }
 if (Get-Command atuin -ErrorAction SilentlyContinue) { Invoke-Expression (& { (atuin init powershell --disable-up-arrow | Out-String) }) }
 # tool fzf: no init support in this emitter
@@ -36,7 +35,7 @@ function global:prompt {
         shellcraft jump add -- $PWD.Path
     }
     $remote = @()
-    if ($env:SSH_CONNECTION) { $remote = @('--remote', "$($env:USER)@$([Environment]::MachineName)") }
+    if ($env:SSH_CONNECTION) { $remote = @('--remote', "$(if ($env:USER) { $env:USER } else { [Environment]::UserName })@$([Environment]::MachineName)") }
     $text = shellcraft prompt --shell pwsh --status $code --duration $ms @remote
     $global:LASTEXITCODE = $saved
     $text

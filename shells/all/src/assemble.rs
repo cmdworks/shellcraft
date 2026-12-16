@@ -34,6 +34,9 @@ pub fn load_plugins(
             eprintln!("warning: plugin {}: {why}; skipped", m.name);
             continue;
         }
+        if !cfg.plugin.get(&m.name).map_or(true, |s| s.enabled) {
+            continue;
+        }
         for h in m.hook.values() {
             if !cfg.hook_events.contains(&h.event) {
                 cfg.hook_events.push(h.event.clone());
@@ -102,7 +105,7 @@ fn attach_slots(cfg: &mut Config, shell: Shell, found: &[Installed]) {
     let known = emitter(shell).slots();
     for p in found.iter().filter(|p| p.trust.is_ok()) {
         let m = &p.manifest;
-        if !m.supports(shell.name()) {
+        if !cfg.plugin.get(&m.name).map_or(true, |s| s.enabled) || !m.supports(shell.name()) {
             continue;
         }
         let mut slots = Vec::new();
@@ -193,7 +196,11 @@ fn own_path_line(shell: Shell) -> String {
         return String::new();
     };
     let dev_build = dir.components().any(|c| c.as_os_str() == "target");
-    if exe.file_name().and_then(|n| n.to_str()) != Some("shellcraft") || dev_build {
+    let is_self = matches!(
+        exe.file_name().and_then(|n| n.to_str()),
+        Some("shellcraft" | "shellcraft.exe")
+    );
+    if !is_self || dev_build {
         return String::new();
     }
     dir.to_str()

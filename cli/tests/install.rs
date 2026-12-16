@@ -7,6 +7,14 @@ fn dry_run_prints_package_manager_command() {
     std::fs::create_dir_all(&dir).expect("mkdir");
     std::fs::write(dir.join("brew"), "").expect("fake brew");
     std::fs::write(dir.join("zoxide"), "").expect("fake installed tool");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        for name in ["brew", "zoxide"] {
+            std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o755))
+                .expect("chmod");
+        }
+    }
     let out = Command::new(env!("CARGO_BIN_EXE_shellcraft"))
         .env("PATH", &dir)
         .args(["install", "--dry-run", "fd", "zoxide", "ripgrep"])

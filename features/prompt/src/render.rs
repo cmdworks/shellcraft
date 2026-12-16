@@ -59,9 +59,14 @@ pub fn short_dir(cwd: &Path, home: Option<&Path>) -> String {
         Some(r) => ("~".to_string(), r.to_path_buf()),
         None => (String::new(), cwd.to_path_buf()),
     };
+    let mut drive_prefix = String::new();
     let parts: Vec<String> = rest
         .components()
         .filter_map(|c| match c {
+            std::path::Component::Prefix(p) => {
+                drive_prefix = p.as_os_str().to_string_lossy().into_owned();
+                None
+            }
             std::path::Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
             _ => None,
         })
@@ -69,13 +74,13 @@ pub fn short_dir(cwd: &Path, home: Option<&Path>) -> String {
     let (lead, tail) = if parts.len() > 3 {
         ("\u{2026}/".to_string(), &parts[parts.len() - 3..])
     } else if prefix.is_empty() {
-        ("/".to_string(), &parts[..])
+        (format!("{drive_prefix}/"), &parts[..])
     } else {
         (format!("{prefix}/"), &parts[..])
     };
     if parts.is_empty() {
         return if prefix.is_empty() {
-            "/".into()
+            format!("{drive_prefix}/")
         } else {
             prefix
         };
@@ -355,7 +360,8 @@ pub fn segments(
             .iter()
             .any(|s| *s == row.plugin || *s == format!("{}.{}", row.plugin, row.id));
         if !listed && plugins.get(&row.plugin).map_or(true, |p| p.enabled) {
-            let opt = |_: &str| None;
+            let settings = plugins.get(&row.plugin).cloned().unwrap_or_default();
+            let opt = |k: &str| settings.options.get(k).cloned();
             let ctx = Ctx { opt: &opt, ..base };
             draw(
                 shellcraft_plugin::external::baked_segments(row, &ctx),

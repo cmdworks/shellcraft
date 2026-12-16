@@ -220,14 +220,33 @@ pub fn parse_makefile(text: &str) -> Vec<String> {
 /// Extract public recipe names from a justfile.
 pub fn parse_justfile(text: &str) -> Vec<String> {
     let mut recipes = Vec::new();
+    let mut next_private = false;
     for line in text.lines() {
-        if line.starts_with([' ', '\t', '#', '@', '[']) || line.is_empty() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            if trimmed[1..trimmed.len() - 1]
+                .split(',')
+                .any(|attr| attr.trim() == "private")
+            {
+                next_private = true;
+            }
             continue;
         }
-        let Some((lhs, rhs)) = line.split_once(':') else {
+        if line.starts_with([' ', '\t', '#']) || line.is_empty() {
+            continue;
+        }
+        let body = line.strip_prefix('@').unwrap_or(line);
+        let Some((lhs, rhs)) = body.split_once(':') else {
+            next_private = false;
             continue;
         };
         if rhs.starts_with('=') {
+            next_private = false;
+            continue;
+        }
+        let is_priv = next_private;
+        next_private = false;
+        if is_priv {
             continue;
         }
         let Some(name) = lhs.split_whitespace().next() else {

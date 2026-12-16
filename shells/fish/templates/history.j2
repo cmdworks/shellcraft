@@ -12,10 +12,11 @@ if command -q shellcraft
     end
 {%- endif %}
     command shellcraft hist add --exit $ec --duration $CMD_DURATION --cwd $PWD -- $argv[1] >/dev/null 2>&1 &
+    disown 2>/dev/null
 {%- if "post" in hook_events %}
     command shellcraft hook post --exit $ec --duration $CMD_DURATION --cmd $argv[1] >/dev/null 2>&1 &
-{%- endif %}
     disown 2>/dev/null
+{%- endif %}
   end
 {%- if prompt.builtin and layout_custom %}
   # built-in prompt, theme layout: the whole prompt (left and right) comes from `shellcraft prompt`,
@@ -244,7 +245,7 @@ if command -q shellcraft
   function _sc_alias_hint --on-event fish_preexec
     switch $argv[1]
 {%- for k, v in aliases|items %}
-      case {{ v|q }} {{ v|q }}' *'
+      case {{ v|q }} {{ v|q }}' '*
         printf '\e[2mhint: alias %s -> %s\e[0m\n' {{ k|q }} {{ v|q }} >&2
 {%- endfor %}
     end

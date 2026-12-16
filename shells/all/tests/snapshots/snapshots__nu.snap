@@ -4,7 +4,7 @@ expression: "emitter(ShellKind::Nushell).emit(&sample(\"\")).expect(\"emit\")"
 ---
 # shellcraft: generated for nu (experimental). Do not edit; change shellcraft.toml and run `shellcraft apply`.
 $env.config.history.max_size = 5000
-$env.PATH = ($env.PATH | split row (char esep) | prepend ($env.HOME | path join '.local' 'bin') | uniq)
+$env.PATH = ($env.PATH | split row (char esep) | prepend ('~' | path expand | path join '.local' 'bin') | uniq)
 $env.EDITOR = r#'nvim'#
 $env.GREETING = r#'it's here'#
 # tool starship: no init support in this emitter
@@ -54,7 +54,7 @@ $env.PROMPT_INDICATOR_VI_NORMAL = ""
 $env.PROMPT_MULTILINE_INDICATOR = "::: "
 $env.PROMPT_COMMAND_RIGHT = ""
 $env.PROMPT_COMMAND = {||
-    let remote = if ($env.SSH_CONNECTION? | is-not-empty) { ["--remote" $"($env.USER? | default '')@(^hostname -s | str trim)"] } else { [] }
+    let remote = if ($env.SSH_CONNECTION? | is-not-empty) { ["--remote" $"($env.USER? | default ($env.USERNAME? | default ''))@(sys host | get hostname | split row '.' | first)"] } else { [] }
     ^shellcraft prompt --shell nu --status ($env.LAST_EXIT_CODE? | default 0) --duration ($env.CMD_DURATION_MS? | default 0 | into int) --jobs (job list | length) ...$remote
 }
 

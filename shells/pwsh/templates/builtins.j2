@@ -26,7 +26,7 @@ function global:prompt {
     }
 {%- if prompt.builtin %}
     $remote = @()
-    if ($env:SSH_CONNECTION) { $remote = @('--remote', "$($env:USER)@$([Environment]::MachineName)") }
+    if ($env:SSH_CONNECTION) { $remote = @('--remote', "$(if ($env:USER) { $env:USER } else { [Environment]::UserName })@$([Environment]::MachineName)") }
     $text = shellcraft prompt --shell pwsh --status $code --duration $ms @remote
 {%- else %}
     $text = if ($script:ScOldPrompt) { & $script:ScOldPrompt } else { "PS $($PWD.Path)> " }

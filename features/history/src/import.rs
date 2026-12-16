@@ -104,13 +104,13 @@ pub fn parse_zsh(bytes: &[u8], fallback_ts: u64) -> Vec<Record> {
     let mut lines = text.lines().peekable();
     while let Some(first) = lines.next() {
         let mut full = first.to_string();
-        while full.ends_with('\\') && !full.ends_with("\\\\") {
+        while lines.peek().is_some()
+            && full.bytes().rev().take_while(|&b| b == b'\\').count() % 2 == 1
+        {
             full.pop();
             if let Some(next) = lines.next() {
                 full.push('\n');
                 full.push_str(next);
-            } else {
-                break;
             }
         }
         let (when, duration_ms, command) = match full.strip_prefix(": ") {

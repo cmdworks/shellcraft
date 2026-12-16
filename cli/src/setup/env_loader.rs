@@ -257,16 +257,21 @@ fn valid_key(k: &str) -> bool {
 
 fn unquote_value(raw: &str) -> String {
     let v = raw.trim();
-    if v.len() >= 2 && v.starts_with('\'') && v.ends_with('\'') {
-        return v[1..v.len() - 1].to_string();
+    if let Some(after_open) = v.strip_prefix('\'') {
+        if let Some(close) = after_open.find('\'') {
+            let tail = after_open[close + 1..].trim();
+            if tail.is_empty() || tail.starts_with('#') {
+                return after_open[..close].to_string();
+            }
+        }
     }
-    if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
-        let inner = &v[1..v.len() - 1];
-        let mut out = String::with_capacity(inner.len());
-        let mut it = inner.chars();
-        while let Some(c) = it.next() {
+    if let Some(after_open) = v.strip_prefix('"') {
+        let mut out = String::with_capacity(after_open.len());
+        let mut chars = after_open.char_indices();
+        let mut closed_at = None;
+        while let Some((idx, c)) = chars.next() {
             if c == '\\' {
-                match it.next() {
+                match chars.next().map(|(_, ch)| ch) {
                     Some('n') => out.push('\n'),
                     Some('r') => out.push('\r'),
                     Some('t') => out.push('\t'),
@@ -278,11 +283,19 @@ fn unquote_value(raw: &str) -> String {
                     }
                     None => out.push('\\'),
                 }
+            } else if c == '"' {
+                closed_at = Some(idx);
+                break;
             } else {
                 out.push(c);
             }
         }
-        return out;
+        if let Some(close) = closed_at {
+            let tail = after_open[close + 1..].trim();
+            if tail.is_empty() || tail.starts_with('#') {
+                return out;
+            }
+        }
     }
     let mut prev_ws = false;
     for (idx, ch) in v.char_indices() {
@@ -368,6 +381,9 @@ fn format_export(shell: ShellKind, key: &str, value: &str) -> String {
     match shell {
         ShellKind::Zsh | ShellKind::Bash => format!("export {key}={quoted}"),
         ShellKind::Fish => format!("set -gx {key} {quoted}"),
+        ShellKind::Nushell if key == "PATH" => {
+            format!("$env.PATH = ({quoted} | split row (char esep))")
+        }
         ShellKind::Nushell => format!("$env.{key} = {quoted}"),
         ShellKind::Pwsh => format!("$env:{key} = {quoted}"),
     }

@@ -87,21 +87,26 @@ pub fn parse_kubeconfig(text: &str) -> Option<(String, Option<String>)> {
 
     // Scan the `contexts:` section for a context entry whose `name:` matches `ctx_name`.
     let mut in_contexts = false;
+    let mut item_indent: Option<usize> = None;
+    let mut in_nested_block: Option<usize> = None;
     let mut entry_name: Option<String> = None;
     let mut entry_ns: Option<String> = None;
     for line in text.lines() {
-        if !line.starts_with(' ')
-            && !line.starts_with('\t')
-            && !line.starts_with('-')
-            && !line.trim().is_empty()
-        {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+        if indent == 0 && !trimmed.starts_with('-') {
             if in_contexts {
                 if entry_name.as_deref() == Some(ctx_name.as_str()) {
                     return Some((ctx_name, entry_ns));
                 }
                 in_contexts = false;
+                item_indent = None;
+                in_nested_block = None;
             }
-            if line.trim_start().starts_with("contexts:") {
+            if trimmed.starts_with("contexts:") {
                 in_contexts = true;
             }
             continue;
@@ -109,21 +114,32 @@ pub fn parse_kubeconfig(text: &str) -> Option<(String, Option<String>)> {
         if !in_contexts {
             continue;
         }
-        let t = line.trim();
-        if let Some(rest) = t.strip_prefix("- ") {
-            if entry_name.as_deref() == Some(ctx_name.as_str()) {
-                return Some((ctx_name, entry_ns));
+        if let Some(nest) = in_nested_block {
+            if indent > nest {
+                continue;
             }
-            entry_name = None;
-            entry_ns = None;
-            if let Some(n) = rest.trim().strip_prefix("name:") {
-                entry_name = Some(unquote(n).to_string());
-            } else if let Some(n) = rest.trim().strip_prefix("namespace:") {
-                entry_ns = Some(unquote(n).to_string());
+            in_nested_block = None;
+        }
+        if let Some(rest) = trimmed.strip_prefix("- ") {
+            let is_top_item = item_indent.map_or(true, |i| indent <= i);
+            if is_top_item {
+                item_indent = Some(indent);
+                if entry_name.as_deref() == Some(ctx_name.as_str()) {
+                    return Some((ctx_name, entry_ns));
+                }
+                entry_name = None;
+                entry_ns = None;
+                if let Some(n) = rest.trim().strip_prefix("name:") {
+                    entry_name = Some(unquote(n).to_string());
+                } else if let Some(n) = rest.trim().strip_prefix("namespace:") {
+                    entry_ns = Some(unquote(n).to_string());
+                }
             }
-        } else if let Some(n) = t.strip_prefix("name:") {
+        } else if trimmed.starts_with("extensions:") {
+            in_nested_block = Some(indent);
+        } else if let Some(n) = trimmed.strip_prefix("name:") {
             entry_name = Some(unquote(n).to_string());
-        } else if let Some(n) = t.strip_prefix("namespace:") {
+        } else if let Some(n) = trimmed.strip_prefix("namespace:") {
             entry_ns = Some(unquote(n).to_string());
         }
     }

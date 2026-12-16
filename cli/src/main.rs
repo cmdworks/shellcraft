@@ -385,7 +385,10 @@ fn main() -> Result<()> {
     quiet_broken_pipe();
     // no arguments on a terminal opens the manager; `--help` and every other form are unchanged
     #[cfg(feature = "tui")]
-    if std::env::args_os().len() == 1 && std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+    if std::env::args_os().len() == 1
+        && std::io::IsTerminal::is_terminal(&std::io::stdin())
+        && std::io::IsTerminal::is_terminal(&std::io::stdout())
+    {
         return run_tui();
     }
     match Cli::parse().command {

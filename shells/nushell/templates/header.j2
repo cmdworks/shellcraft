@@ -1,6 +1,6 @@
 # shellcraft: generated for nu (experimental). Do not edit; change shellcraft.toml and run `shellcraft apply`.
 $env.config.history.max_size = {{ shell.history_size }}
-$env.PATH = ($env.PATH | split row (char esep) | prepend ($env.HOME | path join '.local' 'bin') | uniq)
+$env.PATH = ($env.PATH | split row (char esep) | prepend ('~' | path expand | path join '.local' 'bin') | uniq)
 {% for name, value in env|items %}$env.{{ name }} = {{ value|q }}
 {% endfor %}
 {%- if plugins.list %}

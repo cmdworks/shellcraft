@@ -31,7 +31,14 @@ pub fn run(purge: bool) -> Result<()> {
 
     let dir = paths::cache_dir(env).context("cannot locate cache dir")?;
     if purge {
-        if dir.file_name().and_then(|n| n.to_str()) != Some("shellcraft") {
+        let ok_name = dir.file_name().and_then(|n| n.to_str()) == Some("shellcraft")
+            || (dir.file_name().and_then(|n| n.to_str()) == Some("cache")
+                && dir
+                    .parent()
+                    .and_then(|p| p.file_name())
+                    .and_then(|n| n.to_str())
+                    == Some("shellcraft"));
+        if !ok_name {
             bail!("refusing to delete unexpected cache path {}", dir.display());
         }
         match fs::remove_dir_all(&dir) {

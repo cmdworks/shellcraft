@@ -16,7 +16,8 @@ end
 {%- raw %}
 # shellcraft's own completions: generated once, loaded by fish on the first Tab (not at startup)
 set -l _sc_cf $_sc_cache/completions/shellcraft.fish
-if not test -s $_sc_cf; or test (command -v shellcraft) -nt $_sc_cf
+set -l _sc_bin (command -v shellcraft)
+if test -n "$_sc_bin"; and begin; not test -s $_sc_cf; or test $_sc_bin -nt $_sc_cf; end
     mkdir -p $_sc_cache/completions
     command shellcraft completions fish >$_sc_cf 2>/dev/null
 end
