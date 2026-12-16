@@ -55,7 +55,11 @@ pub fn hash_dir(dir: &Path) -> std::io::Result<String> {
             if e.file_name() == ".git" {
                 continue;
             }
-            if e.file_type()?.is_dir() {
+            let ft = e.file_type()?;
+            if ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
                 walk(&p, base, out)?;
             } else {
                 out.push(p.strip_prefix(base).unwrap_or(&p).to_path_buf());
@@ -68,7 +72,8 @@ pub fn hash_dir(dir: &Path) -> std::io::Result<String> {
     files.sort();
     let mut h = Sha256::new();
     for f in files {
-        h.update(f.to_string_lossy().as_bytes());
+        let norm = f.to_string_lossy().replace('\\', "/");
+        h.update(norm.as_bytes());
         h.update([0]);
         h.update(fs::read(dir.join(&f))?);
         h.update([0]);

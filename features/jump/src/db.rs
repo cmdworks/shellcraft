@@ -52,7 +52,11 @@ impl JumpDb {
             .filter_map(|line| {
                 let mut f = line.split('\t');
                 let path = f.next().filter(|p| !p.is_empty())?;
-                let rank: f64 = f.next()?.parse().ok()?;
+                let rank: f64 = f
+                    .next()?
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|r| r.is_finite() && *r > 0.0)?;
                 let last: u64 = f.next()?.parse().ok()?;
                 Some(Entry {
                     path: path.to_string(),
@@ -155,10 +159,11 @@ fn matches(path: &str, terms: &[String]) -> bool {
     }
 }
 
-/// Load the database; a missing file is an empty database.
+/// Load the database; a missing file is an empty database, and invalid UTF-8 bytes are skipped
+/// lossily so a corrupt line never bricks `j`.
 pub fn load(path: &Path) -> io::Result<JumpDb> {
-    match fs::read_to_string(path) {
-        Ok(text) => Ok(JumpDb::parse(&text)),
+    match fs::read(path) {
+        Ok(bytes) => Ok(JumpDb::parse(&String::from_utf8_lossy(&bytes))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(JumpDb::default()),
         Err(e) => Err(e),
     }

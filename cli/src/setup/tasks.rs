@@ -92,14 +92,22 @@ pub fn discover(dir: &Path) -> Vec<Task> {
 
 /// Lightweight parser for top-level `"scripts": { "name": "..." }` in `package.json`.
 pub fn parse_package_json_scripts(text: &str) -> Vec<String> {
-    let Some(pos) = text.find("\"scripts\"") else {
+    let mut search = text;
+    let mut open_body: Option<&str> = None;
+    while let Some(pos) = search.find("\"scripts\"") {
+        let after = &search[pos + "\"scripts\"".len()..];
+        let trimmed = after.trim_start();
+        if let Some(after_colon) = trimmed.strip_prefix(':') {
+            if let Some(after_brace) = after_colon.trim_start().strip_prefix('{') {
+                open_body = Some(after_brace);
+                break;
+            }
+        }
+        search = after;
+    }
+    let Some(mut body) = open_body else {
         return Vec::new();
     };
-    let rest = &text[pos + "\"scripts\"".len()..];
-    let Some(open) = rest.find('{') else {
-        return Vec::new();
-    };
-    let mut body = &rest[open + 1..];
     let mut depth = 1usize;
     let mut end = body.len();
     let mut in_str = false;
