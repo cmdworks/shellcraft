@@ -46,9 +46,10 @@ pub fn lock_path(config_file: &Path) -> PathBuf {
     config_file.with_file_name("shellcraft.lock")
 }
 
-/// SHA-256 over every file (sorted by path) except `.git`, covering names and contents.
+/// SHA-256 over every file and symlink (sorted by path) except `.git`, covering names, contents,
+/// and symlink targets.
 pub fn hash_dir(dir: &Path) -> std::io::Result<String> {
-    fn walk(dir: &Path, base: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    fn walk(dir: &Path, base: &Path, out: &mut Vec<(PathBuf, bool)>) -> std::io::Result<()> {
         for e in fs::read_dir(dir)? {
             let e = e?;
             let p = e.path();
@@ -57,26 +58,36 @@ pub fn hash_dir(dir: &Path) -> std::io::Result<String> {
             }
             let ft = e.file_type()?;
             if ft.is_symlink() {
+                out.push((p.strip_prefix(base).unwrap_or(&p).to_path_buf(), true));
                 continue;
             }
             if ft.is_dir() {
                 walk(&p, base, out)?;
             } else {
-                out.push(p.strip_prefix(base).unwrap_or(&p).to_path_buf());
+                out.push((p.strip_prefix(base).unwrap_or(&p).to_path_buf(), false));
             }
         }
         Ok(())
     }
     let mut files = Vec::new();
     walk(dir, dir, &mut files)?;
-    files.sort();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
     let mut h = Sha256::new();
-    for f in files {
+    for (f, is_symlink) in files {
         let norm = f.to_string_lossy().replace('\\', "/");
-        h.update(norm.as_bytes());
-        h.update([0]);
-        h.update(fs::read(dir.join(&f))?);
-        h.update([0]);
+        if is_symlink {
+            h.update(b"L\0");
+            h.update(norm.as_bytes());
+            h.update([0]);
+            let target = fs::read_link(dir.join(&f))?;
+            h.update(target.to_string_lossy().replace('\\', "/").as_bytes());
+            h.update([0]);
+        } else {
+            h.update(norm.as_bytes());
+            h.update([0]);
+            h.update(fs::read(dir.join(&f))?);
+            h.update([0]);
+        }
     }
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
@@ -247,18 +258,31 @@ fn baked_file(cache_dir: &Path) -> PathBuf {
     cache_dir.join("plugins.tsv")
 }
 
+fn clean_tsv_field(s: &str) -> String {
+    s.replace(['\t', '\r', '\n'], " ")
+}
+
+fn has_tsv_break(s: &str) -> bool {
+    s.contains(['\t', '\r', '\n'])
+}
+
 /// Write the segments of trusted plugins for the prompt (one line each).
 pub fn bake(cache_dir: &Path, plugins: &[Installed]) -> std::io::Result<()> {
     let mut text = String::new();
     for p in plugins.iter().filter(|p| p.trust.is_ok()) {
         for (id, seg) in &p.manifest.segment {
+            let cmd_path = run_path(p, &seg.command).display().to_string();
+            let when_files = seg.when.files.join(",");
+            if has_tsv_break(&p.manifest.name)
+                || has_tsv_break(id)
+                || has_tsv_break(&cmd_path)
+                || has_tsv_break(&when_files)
+            {
+                continue;
+            }
             text.push_str(&format!(
                 "{}\t{}\t{}\t{}\t{}\n",
-                p.manifest.name,
-                id,
-                run_path(p, &seg.command).display(),
-                seg.ttl_ms,
-                seg.when.files.join(",")
+                p.manifest.name, id, cmd_path, seg.ttl_ms, when_files
             ));
         }
     }
@@ -290,21 +314,30 @@ pub fn bake_extras(cache_dir: &Path, plugins: &[Installed]) -> std::io::Result<(
     let (mut cmds, mut hooks) = (String::new(), String::new());
     for p in plugins.iter().filter(|p| p.trust.is_ok()) {
         for (name, c) in &p.manifest.command {
+            let run_p = run_path(p, &c.run).display().to_string();
+            if has_tsv_break(&p.manifest.name) || has_tsv_break(name) || has_tsv_break(&run_p) {
+                continue;
+            }
             cmds.push_str(&format!(
                 "{}\t{}\t{}\t{}\n",
                 p.manifest.name,
                 name,
-                run_path(p, &c.run).display(),
-                c.about.replace(['\t', '\n'], " ")
+                run_p,
+                clean_tsv_field(&c.about)
             ));
         }
         for (id, h) in &p.manifest.hook {
+            let run_p = run_path(p, &h.run).display().to_string();
+            if has_tsv_break(&p.manifest.name)
+                || has_tsv_break(id)
+                || has_tsv_break(&h.event)
+                || has_tsv_break(&run_p)
+            {
+                continue;
+            }
             hooks.push_str(&format!(
                 "{}\t{}\t{}\t{}\n",
-                p.manifest.name,
-                id,
-                h.event,
-                run_path(p, &h.run).display()
+                p.manifest.name, id, h.event, run_p
             ));
         }
     }
@@ -313,7 +346,11 @@ pub fn bake_extras(cache_dir: &Path, plugins: &[Installed]) -> std::io::Result<(
     let mut cheats = String::new();
     for p in plugins.iter().filter(|p| p.trust.is_ok()) {
         for (topic, c) in &p.manifest.cheat {
-            cheats.push_str(&format!("{topic}\t{}\n", p.dir.join(&c.file).display()));
+            let file_p = p.dir.join(&c.file).display().to_string();
+            if has_tsv_break(topic) || has_tsv_break(&file_p) {
+                continue;
+            }
+            cheats.push_str(&format!("{topic}\t{file_p}\n"));
         }
     }
     fs::write(cache_dir.join("cheats.tsv"), cheats)?;

@@ -44,7 +44,7 @@ function global:prompt {
 Set-PSReadLineKeyHandler -Chord 'Ctrl+t' -ScriptBlock {
     $sel = shellcraft files | shellcraft pick
     if ($LASTEXITCODE -eq 0 -and $sel) {
-        $ins = if ($sel -match '[^A-Za-z0-9_./\\:@=-]') { "'" + ($sel -replace "'", "''") + "'" } else { $sel }
+        $ins = if ($sel -match '[^A-Za-z0-9_./\\:@=-]') { "'" + ($sel -replace "['$([char]0x2018)-$([char]0x201B)]", '$&$&') + "'" } else { $sel }
         [Microsoft.PowerShell.PSConsoleReadLine]::Insert($ins)
     }
     try { [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt() } catch { }

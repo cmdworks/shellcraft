@@ -478,11 +478,16 @@ impl Config {
         for (section, map) in [("aliases", &self.aliases), ("abbr", &self.abbr)] {
             for (name, value) in map {
                 if name.is_empty()
-                    || name.contains(|c: char| c.is_whitespace() || "=/$'\"\\".contains(c))
+                    || name.starts_with('-')
+                    || name.contains(|c: char| {
+                        c.is_whitespace()
+                            || c.is_control()
+                            || "=/$'\"\\;|&()`#<>{}*?!~[]".contains(c)
+                    })
                 {
                     return Err(ConfigError::invalid(
                         format!("{section}.{name}"),
-                        "names cannot be empty or contain whitespace, `=`, `/`, `$`, quotes or `\\`",
+                        "names cannot be empty, start with `-`, or contain whitespace, control chars, or shell metacharacters",
                     ));
                 }
                 if value.trim().is_empty() {
@@ -515,6 +520,8 @@ impl Config {
 
 pub fn is_word(s: &str) -> bool {
     !s.is_empty()
+        && s != "."
+        && s != ".."
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }

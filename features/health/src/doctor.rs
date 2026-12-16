@@ -252,12 +252,28 @@ fn finish(r: Report) -> Result<()> {
 
 /// `None` if the shell binary is not installed.
 fn shell_syntax_check(shell: Shell, script: &str) -> Option<Result<(), String>> {
+    use std::io::Write as _;
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
     let tmp = std::env::temp_dir().join(format!(
-        "shellcraft-doctor-{}.{}",
+        "shellcraft-doctor-{}-{nonce}.{}",
         std::process::id(),
         shell.file_ext()
     ));
-    fs::write(&tmp, script).ok()?;
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(&tmp).ok()?;
+    if f.write_all(script.as_bytes()).is_err() {
+        let _ = fs::remove_file(&tmp);
+        return None;
+    }
+    drop(f);
     let out = match shell {
         Shell::Nushell => Command::new("nu")
             .args(["--ide-check", "10"])

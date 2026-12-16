@@ -8,7 +8,9 @@ alias gp = git push
 alias gpl = git pull --ff-only
 alias gco = git checkout
 alias gb = git branch
-{% for name, value in aliases|items %}alias {{ name }} = {{ value }}
+{% for name, value in aliases|items %}{% if ';' in value or '|' in value or '\n' in value %}def {{ name }} [] {
+    {{ value }}
+}{% else %}alias {{ name }} = {{ value }}{% endif %}
 {% endfor %}
 def --env mkcd [dir: string] {
     mkdir $dir

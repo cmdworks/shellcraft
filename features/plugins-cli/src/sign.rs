@@ -27,16 +27,19 @@ fn unhex<const N: usize>(s: &str) -> Result<[u8; N]> {
 
 /// Create a key pair: the secret goes to `file` (owner-only), the public key is returned.
 pub fn keygen(file: &Path) -> Result<String> {
-    if file.exists() {
-        bail!("{} already exists", file.display());
-    }
+    use std::io::Write as _;
     let key = SigningKey::generate(&mut rand_core::OsRng);
-    fs::write(file, format!("{}\n", hex(&key.to_bytes())))?;
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(file, fs::Permissions::from_mode(0o600))?;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
     }
+    let mut f = opts
+        .open(file)
+        .with_context(|| format!("creating {} (already exists?)", file.display()))?;
+    writeln!(f, "{}", hex(&key.to_bytes()))?;
     Ok(hex(key.verifying_key().as_bytes()))
 }
 

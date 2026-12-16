@@ -46,16 +46,36 @@ fn parse_checksum(text: &str) -> Option<String> {
 }
 
 fn is_allowed_url(url: &str) -> bool {
-    url.starts_with("https://")
-        || url.starts_with("http://127.0.0.1/")
-        || url.starts_with("http://127.0.0.1:")
+    if url.starts_with("https://") {
+        return true;
+    }
+    let Some(rest) = url.strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('@') {
+        return false;
+    }
+    authority == "127.0.0.1"
+        || authority
+            .strip_prefix("127.0.0.1:")
+            .is_some_and(|port| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()))
 }
 
 pub fn fetch(url: &str) -> Result<Vec<u8>> {
     if !is_allowed_url(url) {
         bail!("refusing non-https url {url}");
     }
-    let mut resp = ureq::get(url)
+    let agent: ureq::Agent = if url.starts_with("https://") {
+        ureq::Agent::config_builder()
+            .https_only(true)
+            .build()
+            .into()
+    } else {
+        ureq::Agent::new_with_defaults()
+    };
+    let mut resp = agent
+        .get(url)
         .call()
         .with_context(|| format!("downloading {url}"))?;
     resp.body_mut()

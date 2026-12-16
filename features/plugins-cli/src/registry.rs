@@ -92,13 +92,27 @@ fn checkout(source: &str, cache: &Path, refresh: bool) -> Result<(PathBuf, Optio
     match parse_source(source)? {
         Source::Local(p) => Ok((p, None)),
         Source::Git { url, rev, subdir } => {
-            let dir = cache.join("registries").join(short_hash(&url));
+            if rev.as_deref().is_some_and(|r| r.starts_with('-')) {
+                bail!("invalid git revision `{}`", rev.as_deref().unwrap_or(""));
+            }
+            let key = match &rev {
+                Some(r) => format!("{url}@{r}"),
+                None => url.clone(),
+            };
+            let dir = cache.join("registries").join(short_hash(&key));
             if !dir.join(".git").exists() {
                 fs::create_dir_all(dir.parent().unwrap_or(cache))?;
                 let _ = fs::remove_dir_all(&dir);
-                git(None, &["clone", "--quiet", &url, &dir.to_string_lossy()])?;
+                git(
+                    None,
+                    &["clone", "--quiet", "--", &url, &dir.to_string_lossy()],
+                )?;
             } else if refresh {
-                git(Some(&dir), &["pull", "--quiet", "--ff-only"])?;
+                if rev.is_some() {
+                    git(Some(&dir), &["fetch", "--quiet", "--tags"])?;
+                } else {
+                    git(Some(&dir), &["pull", "--quiet", "--ff-only"])?;
+                }
             }
             if let Some(r) = rev {
                 git(Some(&dir), &["checkout", "--quiet", &r])?;
@@ -308,7 +322,19 @@ fn spec_for(f: &Found) -> Spec {
             expect_hash: f.entry.hash.clone(),
         };
     }
-    let relative = !Path::new(&f.entry.repo).is_absolute() && f.dir.join(&f.entry.repo).is_dir();
+    let safe_rel = !f.entry.repo.is_empty()
+        && !Path::new(&f.entry.repo).is_absolute()
+        && !f.entry.repo.contains('\\')
+        && f.entry
+            .repo
+            .split('/')
+            .all(|c| !c.is_empty() && c != "." && c != "..");
+    let relative = safe_rel
+        && f.dir.join(&f.entry.repo).is_dir()
+        && f.dir
+            .canonicalize()
+            .and_then(|root| Ok(f.dir.join(&f.entry.repo).canonicalize()?.starts_with(&root)))
+            .unwrap_or(false);
     // a plugin that lives in a git registry is fetched from that repository again later
     // (`<url>#<folder>`, pinned to the commit that was read), not from the local cache folder
     if let (true, Some((url, head, prefix))) = (relative, &f.git) {
@@ -589,8 +615,13 @@ fn publish(registry: &Path, source: &str) -> Result<()> {
     let text = fs::read_to_string(&index_path)
         .with_context(|| format!("{} (run `registry init` first)", index_path.display()))?;
     let mut entries = parse_index(&text)?;
-    let tmp = std::env::temp_dir().join(format!("sc-publish-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&tmp);
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let tmp_parent =
+        std::env::temp_dir().join(format!("sc-publish-{}-{nonce}", std::process::id()));
+    fs::create_dir(&tmp_parent)?;
+    let tmp = tmp_parent.join("plugin");
     let result = (|| -> Result<Entry> {
         let rev = fetch_source(source, None, &tmp)?;
         let m = super::manage::read_manifest(&tmp)?;
@@ -616,7 +647,7 @@ fn publish(registry: &Path, source: &str) -> Result<()> {
             hash: Some(store::hash_dir(&tmp)?),
         })
     })();
-    let _ = fs::remove_dir_all(&tmp);
+    let _ = fs::remove_dir_all(&tmp_parent);
     let entry = result?;
     entries.retain(|e| e.name != entry.name);
     println!("published {} {}", entry.name, entry.version);

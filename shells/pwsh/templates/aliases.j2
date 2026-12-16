@@ -8,7 +8,9 @@ function gp { git push @args }
 function gpl { git pull --ff-only @args }
 function gco { git checkout @args }
 function gb { git branch @args }
-{% for name, value in aliases|items %}function {{ name }} { {{ value }} @args }
+{% for name, value in aliases|items %}{% if '#' in value or '\n' in value or '}' in value %}function {{ name }} {
+    {{ value }}
+}{% else %}function {{ name }} { {{ value }} @args }{% endif %}
 {% endfor %}
 function mkcd { param([string]$Dir) New-Item -ItemType Directory -Force -Path $Dir | Out-Null; Set-Location $Dir }
 function path-list { $env:PATH -split [IO.Path]::PathSeparator }

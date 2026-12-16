@@ -42,9 +42,18 @@ pub fn discover(dir: &Path) -> Vec<Task> {
             "npm run"
         };
         for name in parse_package_json_scripts(&text) {
+            let safe = !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.' | '/'));
+            let arg = if safe {
+                name.clone()
+            } else {
+                format!("'{}'", name.replace('\'', "'\\''"))
+            };
             out.push(Task {
                 source: "npm",
-                command: format!("{runner} {name}"),
+                command: format!("{runner} {arg}"),
                 name,
             });
         }
@@ -269,7 +278,9 @@ pub fn run(args: TasksArgs) -> Result<()> {
     }
     let (tx, rx) = std::sync::mpsc::channel();
     for t in &tasks {
-        let _ = tx.send(format!("{}\t[{}] {}", t.command, t.source, t.name));
+        let cmd_clean = t.command.replace(['\t', '\r', '\n'], " ");
+        let name_clean = t.name.replace(['\t', '\r', '\n'], " ");
+        let _ = tx.send(format!("{cmd_clean}\t[{}] {name_clean}", t.source));
     }
     drop(tx);
     let Some(cmd) = shellcraft_picker::interactive_stream_with_meta(

@@ -36,11 +36,19 @@ fn safe_subdir(s: &str) -> bool {
 
 pub fn parse_source(s: &str) -> Result<Source> {
     if let Some(name) = s.strip_prefix("official:") {
-        let dir = super::registry::official_dir()?.join(name);
+        if !safe_subdir(name) {
+            bail!("`{name}` is not a valid official plugin name");
+        }
+        let root = super::registry::official_dir()?.canonicalize()?;
+        let dir = root.join(name);
         if !dir.is_dir() {
             bail!("`{name}` is not an official plugin");
         }
-        return Ok(Source::Local(dir.canonicalize()?));
+        let canon = dir.canonicalize()?;
+        if !canon.starts_with(&root) {
+            bail!("`{name}` escapes the official plugins directory");
+        }
+        return Ok(Source::Local(canon));
     }
     if Path::new(s).is_dir() {
         return Ok(Source::Local(Path::new(s).canonicalize()?));
@@ -299,8 +307,14 @@ pub fn fetch_source(source: &str, rev: Option<&str>, dest: &Path) -> Result<Stri
             subdir,
         } => {
             let rev = rev.map(str::to_string).or(from_source);
+            if rev.as_deref().is_some_and(|r| r.starts_with('-')) {
+                bail!("invalid git revision `{}`", rev.as_deref().unwrap_or(""));
+            }
             let checkout = |dir: &Path| -> Result<String> {
-                git(None, &["clone", "--quiet", &url, &dir.to_string_lossy()])?;
+                git(
+                    None,
+                    &["clone", "--quiet", "--", &url, &dir.to_string_lossy()],
+                )?;
                 if let Some(r) = &rev {
                     git(Some(dir), &["checkout", "--quiet", r])?;
                 }
@@ -426,6 +440,9 @@ fn install_at(spec: &Spec, yes: bool, host: &Host, depth: u32) -> Result<()> {
 }
 
 pub(super) fn remove(name: &str, host: &Host) -> Result<()> {
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
+        bail!("invalid plugin name `{name}`");
+    }
     let config_path = host.config_path;
     let (data, lock_file) = dirs(config_path)?;
     let dir = store::plugins_dir(&data).join(name);
@@ -571,7 +588,7 @@ fn apply_update(name: &str, old: &Manifest, new: &Manifest, yes: bool, _dir: &Pa
             println!("    {l}");
         }
     }
-    if yes || confirm("Update?") {
+    if (yes && !perms_changed) || confirm("Update?") {
         true
     } else {
         println!("{name}: kept the old version");

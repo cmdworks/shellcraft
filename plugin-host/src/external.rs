@@ -306,7 +306,7 @@ pub fn run_sandboxed(
                 let raw_p = esc(&format!("{home}/{secret}"));
                 let can_p = esc(&home_canon.join(secret).display().to_string());
                 profile.push_str(&format!(
-                    "(deny file-read* (subpath \"{raw_p}\") (subpath \"{can_p}\"))\n"
+                    "(deny file-read* file-write* (subpath \"{raw_p}\") (subpath \"{can_p}\"))\n"
                 ));
             }
         }

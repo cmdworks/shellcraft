@@ -1,3 +1,3 @@
 # --- user keys ---
-{% for b in bindings %}bindkey {{ b.sequence|q }} {{ b.command }}
+{% for b in bindings %}bindkey -- {{ b.sequence|q }} {{ b.command|q }}
 {% endfor %}

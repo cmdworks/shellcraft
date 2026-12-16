@@ -207,13 +207,16 @@ fn git_install_and_update_asks_about_changed_permissions() {
         .1
         .contains("demo: up to date"));
 
-    // v2 asks for network access
+    // v2 asks for network access: even with `--yes`, changed permissions require confirmation.
     write_plugin(&repo, "0.2.0", true);
     git(&repo, &["commit", "-q", "-am", "v2"]);
     let second = git(&repo, &["rev-parse", "HEAD"]);
-    // plugins run as you and permissions are information: `update --yes` applies the new version
-    // and shows what it now declares
-    let (ok, out) = e.run(&["plugin", "update", "--yes"], "");
+    let (ok_no, out_no) = e.run(&["plugin", "update", "--yes"], "n\n");
+    assert!(
+        ok_no && out_no.contains("kept the old version"),
+        "declining permission change must keep old version: {out_no}"
+    );
+    let (ok, out) = e.run(&["plugin", "update", "--yes"], "y\n");
     assert!(
         ok && out.contains("0.1.0 -> 0.2.0")
             && out.contains("permissions it declares changed")

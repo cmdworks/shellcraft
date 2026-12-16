@@ -159,18 +159,27 @@ pub fn run_with_keys(
         return Ok(Outcome::Available(latest));
     }
     let triple = platform::release_triple().context("no release build for this system")?;
-    if exe.file_name().and_then(|n| n.to_str()) != Some("shellcraft") {
-        bail!("the running program is not called `shellcraft`; update it by hand");
+    let real_exe = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
+    let expected_name = if cfg!(windows) {
+        "shellcraft.exe"
+    } else {
+        "shellcraft"
+    };
+    if real_exe.file_name().and_then(|n| n.to_str()) != Some(expected_name) {
+        bail!("the running program is not called `{expected_name}`; update it by hand");
     }
-    let dir = exe.parent().context("the binary has no folder")?;
+    let dir = real_exe
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .context("the binary has no folder")?;
     download::install_signed(
         base,
         &format!("shellcraft-{triple}.tar.gz"),
-        "shellcraft",
+        expected_name,
         dir,
         keys,
     )
-    .with_context(|| format!("updating {} (is the folder writable?)", exe.display()))?;
+    .with_context(|| format!("updating {} (is the folder writable?)", real_exe.display()))?;
     Ok(Outcome::Updated {
         from: current.to_string(),
         to: latest,

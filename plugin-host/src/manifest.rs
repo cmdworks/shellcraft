@@ -254,7 +254,9 @@ fn safe_relative(p: &str) -> bool {
     !p.is_empty()
         && !p.starts_with('/')
         && !p.starts_with('~')
-        && p.split('/').all(|c| !c.is_empty() && c != "..")
+        && !p.contains(['\\', ':', '\0'])
+        && !p.chars().any(|c| c.is_control())
+        && p.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
 }
 
 impl Manifest {

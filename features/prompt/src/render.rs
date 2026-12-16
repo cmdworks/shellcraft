@@ -101,8 +101,9 @@ fn literal(shell: Shell, text: &str) -> String {
     for c in clean.chars() {
         match (shell, c) {
             (Shell::Zsh, '%') => out.push_str("%%"),
-            (Shell::Bash, '\\' | '$' | '`') => {
-                out.push('\\');
+            (Shell::Bash, '\\') => out.push_str("\\\\\\\\"),
+            (Shell::Bash, '$' | '`') => {
+                out.push_str("\\\\");
                 out.push(c);
             }
             _ => out.push(c),
@@ -398,7 +399,7 @@ mod tests {
     #[test]
     fn escapes_per_shell() {
         assert_eq!(literal(Shell::Zsh, "50%"), "50%%");
-        assert_eq!(literal(Shell::Bash, "a$b`c\\"), "a\\$b\\`c\\\\");
+        assert_eq!(literal(Shell::Bash, "a$b`c\\"), "a\\\\$b\\\\`c\\\\\\\\");
         assert_eq!(literal(Shell::Fish, "a$b%"), "a$b%");
     }
 

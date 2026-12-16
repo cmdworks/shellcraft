@@ -242,38 +242,43 @@ fn strip_escapes(s: &str) -> String {
 }
 
 /// Shell-quote `s` for substituting `{}` into a `--preview` command safely.
+#[cfg(not(windows))]
 fn quote_preview(s: &str) -> String {
-    #[cfg(windows)]
-    {
-        format!("\"{}\"", s.replace('"', "\"\"").replace('%', "%%"))
-    }
-    #[cfg(not(windows))]
-    {
-        format!("'{}'", s.replace('\'', "'\\''"))
-    }
+    format!("'{}'", s.replace('\'', "'\\''"))
 }
 
 /// Run `cmd_template` with `{}` replaced by `item` (300 ms limit) and return up to `max_lines`.
 fn run_preview(cmd_template: &str, item: &str, max_lines: usize) -> Vec<String> {
-    let cmd = if cmd_template.contains("{}") {
-        cmd_template.replace("{}", &quote_preview(item))
-    } else {
-        format!("{cmd_template} {}", quote_preview(item))
-    };
     #[cfg(windows)]
-    let spawned = Command::new("cmd")
-        .args(["/C", &cmd])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
+    let spawned = {
+        let placeholder = "\"!SHELLCRAFT_PREVIEW_ITEM!\"";
+        let cmd = if cmd_template.contains("{}") {
+            cmd_template.replace("{}", placeholder)
+        } else {
+            format!("{cmd_template} {placeholder}")
+        };
+        Command::new("cmd")
+            .args(["/V:ON", "/C", &cmd])
+            .env("SHELLCRAFT_PREVIEW_ITEM", item)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+    };
     #[cfg(not(windows))]
-    let spawned = Command::new("sh")
-        .args(["-c", &cmd])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
+    let spawned = {
+        let cmd = if cmd_template.contains("{}") {
+            cmd_template.replace("{}", &quote_preview(item))
+        } else {
+            format!("{cmd_template} {}", quote_preview(item))
+        };
+        Command::new("sh")
+            .args(["-c", &cmd])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+    };
     let Ok(mut child) = spawned else {
         return Vec::new();
     };

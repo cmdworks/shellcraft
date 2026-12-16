@@ -458,7 +458,7 @@ if command -v shellcraft >/dev/null; then
   bindkey '\eu' _sc_sudo_widget
 fi
 # --- user keys ---
-bindkey '^G' push-line
+bindkey -- '^G' 'push-line'
 
 # --- abbreviations: expand a first word in place when you press space ---
 typeset -A _sc_abbr=(

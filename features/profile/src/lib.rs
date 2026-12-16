@@ -48,7 +48,10 @@ fn fetch_profile(source: &str, dest: &Path) -> Result<String> {
     let is_git_dir =
         p.join(".git").exists() || (p.join("HEAD").is_file() && p.join("objects").is_dir());
     if p.is_dir() && is_git_dir {
-        git(None, &["clone", "--quiet", source, &dest.to_string_lossy()])?;
+        git(
+            None,
+            &["clone", "--quiet", "--", source, &dest.to_string_lossy()],
+        )?;
         return git(Some(dest), &["rev-parse", "HEAD"]);
     }
     fetch_source(source, None, dest)

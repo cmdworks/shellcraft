@@ -139,7 +139,7 @@ if command -v shellcraft >/dev/null; then
   # segments come from `shellcraft prompt --segments-only` when segments are configured.
   _sc_p_paint() {
     local t=$2
-    t=${t//\\/\\\\}; t=${t//\$/\\\$}; t=${t//\`/\\\`}
+    t=${t//\\/\\\\\\\\}; t=${t//\$/\\\\\$}; t=${t//\`/\\\\\`}
     REPLY="\\["$'\e'"[${1}m\\]${t}\\["$'\e'"[0m\\]"
   }
   _sc_p_build() {

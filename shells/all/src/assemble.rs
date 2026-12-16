@@ -167,7 +167,17 @@ pub fn path_line(shell: Shell, dir: &str) -> String {
         Shell::Pwsh => format!(
             "if (-not (($env:PATH -split [IO.Path]::PathSeparator) -contains {q})) {{ $env:PATH = {q} + [IO.Path]::PathSeparator + $env:PATH }}\n"
         ),
-        _ => format!("case \":$PATH:\" in *\":{dir}:\"*) ;; *) export PATH={q}:\"$PATH\" ;; esac\n"),
+        _ => {
+            // Escape glob/double-quote metacharacters for the `case` pattern while keeping the
+            // simple literal form for normal paths.
+            if dir.contains(['"', '$', '`', '\\', '*', '?', '[', '\n']) {
+                format!(
+                    "_sc_d={q}; case \":$PATH:\" in *\":$_sc_d:\"*) ;; *) export PATH=\"$_sc_d:$PATH\" ;; esac; unset _sc_d\n"
+                )
+            } else {
+                format!("case \":$PATH:\" in *\":{dir}:\"*) ;; *) export PATH={q}:\"$PATH\" ;; esac\n")
+            }
+        }
     }
 }
 

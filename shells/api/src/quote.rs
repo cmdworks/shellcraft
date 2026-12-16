@@ -7,7 +7,20 @@ pub fn quote_for(kind: ShellKind, s: &str) -> String {
     match kind {
         ShellKind::Zsh | ShellKind::Bash => format!("'{}'", s.replace('\'', "'\\''")),
         ShellKind::Fish => format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'")),
-        ShellKind::Pwsh => format!("'{}'", s.replace('\'', "''")),
+        ShellKind::Pwsh => {
+            // PowerShell's tokenizer treats ASCII `'` and Unicode U+2018..=U+201B as single-quote
+            // delimiters; doubling each one escapes it inside `'...'`.
+            let mut out = String::with_capacity(s.len() + 2);
+            out.push('\'');
+            for c in s.chars() {
+                out.push(c);
+                if matches!(c, '\'' | '\u{2018}'..='\u{201B}') {
+                    out.push(c);
+                }
+            }
+            out.push('\'');
+            out
+        }
         ShellKind::Nushell => {
             // Raw string r#'...'# needs more `#` than any `'#...` run inside the text.
             let mut longest = 0;
