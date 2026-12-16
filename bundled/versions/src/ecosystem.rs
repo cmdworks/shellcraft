@@ -107,12 +107,19 @@ pub(super) fn first_line(path: &Path) -> Option<String> {
     (!line.is_empty()).then(|| line.to_string())
 }
 
-/// Value of `key = "value"` (or `key: "value"`) on any line of `text`.
+/// Value of `key = "value"` (or `key: "value"`) on any line of `text`, stripping trailing `#` comments.
 pub(super) fn quoted_value(text: &str, key: &str) -> Option<String> {
     text.lines().find_map(|l| {
         let l = l.trim();
         let rest = l.strip_prefix(key)?.trim_start();
         let rest = rest.strip_prefix(['=', ':'])?.trim();
+        let rest = if let Some(q) = rest.strip_prefix('"') {
+            q.split('"').next().unwrap_or("")
+        } else if let Some(q) = rest.strip_prefix('\'') {
+            q.split('\'').next().unwrap_or("")
+        } else {
+            rest.split('#').next().unwrap_or("")
+        };
         let v = rest.trim_matches(|c| matches!(c, '"' | '\'' | ',' | '}' | ' '));
         (!v.is_empty()).then(|| v.to_string())
     })
@@ -137,7 +144,11 @@ pub(super) fn declared(e: &Eco, dir: &Path) -> Option<String> {
             .or_else(|| {
                 let pj = read("package.json")?;
                 let at = pj.find("\"engines\"")?;
-                quoted_value(&pj[at..].replace('{', "\n"), "\"node\"")
+                let after = &pj[at..];
+                let open = after.find('{')?;
+                let inner = &after[open + 1..];
+                let close = inner.find('}').unwrap_or(inner.len());
+                quoted_value(&inner[..close].replace(',', "\n"), "\"node\"")
             }),
         "bun" => first_line(&dir.join(".bun-version")).or_else(|| {
             let pj = read("package.json")?;
@@ -151,6 +162,7 @@ pub(super) fn declared(e: &Eco, dir: &Path) -> Option<String> {
             .find_map(|l| l.strip_prefix("go ").map(|v| v.trim().to_string())),
         "rust" => first_line(&dir.join("rust-toolchain"))
             .filter(|l| !l.starts_with('['))
+            .or_else(|| quoted_value(&read("rust-toolchain")?, "channel"))
             .or_else(|| quoted_value(&read("rust-toolchain.toml")?, "channel"))
             .or_else(|| quoted_value(&read("Cargo.toml")?, "rust-version")),
         "ruby" => first_line(&dir.join(".ruby-version")),

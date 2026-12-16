@@ -45,8 +45,14 @@ fn parse_checksum(text: &str) -> Option<String> {
     (w.len() == 64 && w.bytes().all(|b| b.is_ascii_hexdigit())).then_some(w)
 }
 
+fn is_allowed_url(url: &str) -> bool {
+    url.starts_with("https://")
+        || url.starts_with("http://127.0.0.1/")
+        || url.starts_with("http://127.0.0.1:")
+}
+
 pub fn fetch(url: &str) -> Result<Vec<u8>> {
-    if !(url.starts_with("https://") || url.starts_with("http://127.0.0.1")) {
+    if !is_allowed_url(url) {
         bail!("refusing non-https url {url}");
     }
     let mut resp = ureq::get(url)
@@ -64,7 +70,7 @@ pub fn fetch(url: &str) -> Result<Vec<u8>> {
 pub fn extract_binary(targz: &[u8], bin: &str) -> Result<Vec<u8>> {
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(targz));
     for entry in archive.entries()? {
-        let mut entry = entry?;
+        let entry = entry?;
         if !entry.header().entry_type().is_file() {
             continue;
         }
@@ -76,7 +82,10 @@ pub fn extract_binary(targz: &[u8], bin: &str) -> Result<Vec<u8>> {
         };
         if hit {
             let mut data = Vec::new();
-            entry.read_to_end(&mut data)?;
+            entry.take(MAX_BYTES + 1).read_to_end(&mut data)?;
+            if data.len() as u64 > MAX_BYTES {
+                bail!("`{bin}` exceeds maximum allowed decompressed size ({MAX_BYTES} bytes)");
+            }
             return Ok(data);
         }
     }
@@ -89,7 +98,7 @@ pub fn extract_binary(targz: &[u8], bin: &str) -> Result<Vec<u8>> {
 /// only accepted when `dev_dir` is given (`SHELLCRAFT_DEV_ARTIFACTS`), and then only for files
 /// inside that directory: development without a network, never a way to read arbitrary files.
 pub fn read_artifact(url: &str, sha256: &str, dev_dir: Option<&Path>) -> Result<Vec<u8>> {
-    let bytes = if url.starts_with("https://") || url.starts_with("http://127.0.0.1") {
+    let bytes = if is_allowed_url(url) {
         fetch(url)?
     } else {
         let Some(dir) = dev_dir else {

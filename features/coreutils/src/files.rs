@@ -7,13 +7,22 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use ignore::WalkBuilder;
 
-/// Relative paths under `root` (files, or directories with `dirs`), depth-first, capped at `max`.
-pub fn list(root: &Path, dirs: bool, hidden: bool, max: usize) -> Vec<String> {
-    let mut out = Vec::new();
+/// Visit relative paths under `root` (files, or directories with `dirs`), streaming up to `max`.
+pub fn walk_each(
+    root: &Path,
+    dirs: bool,
+    hidden: bool,
+    max: usize,
+    mut emit: impl FnMut(&str) -> io::Result<()>,
+) -> io::Result<()> {
+    if max == 0 {
+        return Ok(());
+    }
     let walker = WalkBuilder::new(root)
         .hidden(!hidden)
         .filter_entry(|e| e.file_name() != ".git")
         .build();
+    let mut count = 0usize;
     for entry in walker.flatten() {
         let Some(ft) = entry.file_type() else {
             continue;
@@ -22,12 +31,23 @@ pub fn list(root: &Path, dirs: bool, hidden: bool, max: usize) -> Vec<String> {
             continue;
         }
         if let Ok(rel) = entry.path().strip_prefix(root) {
-            out.push(rel.to_string_lossy().into_owned());
-            if out.len() >= max {
+            emit(&rel.to_string_lossy())?;
+            count += 1;
+            if count >= max {
                 break;
             }
         }
     }
+    Ok(())
+}
+
+/// Relative paths under `root` (files, or directories with `dirs`), depth-first, capped at `max`.
+pub fn list(root: &Path, dirs: bool, hidden: bool, max: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let _ = walk_each(root, dirs, hidden, max, |p| {
+        out.push(p.to_string());
+        Ok(())
+    });
     out
 }
 
@@ -49,10 +69,9 @@ pub struct FilesArgs {
 
 pub fn run(args: FilesArgs) -> Result<()> {
     let (root, dirs, hidden, max) = (args.path.as_path(), args.dirs, args.hidden, args.max);
-    let mut out = io::stdout().lock();
-    for p in list(root, dirs, hidden, max) {
-        writeln!(out, "{p}")?;
-    }
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    walk_each(root, dirs, hidden, max, |p| writeln!(out, "{p}"))?;
+    out.flush()?;
     Ok(())
 }
 

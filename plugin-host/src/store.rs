@@ -186,14 +186,26 @@ pub fn installed(data_dir: &Path, lock: &Lock) -> (Vec<Installed>, Vec<String>) 
                 continue;
             }
         };
-        let trust = match lock.get(&manifest.name) {
-            None => Err("not in shellcraft.lock (install it with `shellcraft plugin add`)".to_string()),
-            Some(entry) if entry.dev => Ok(()),
-            Some(entry) => match hash_dir(&dir) {
-                Ok(h) if h == entry.hash => verify_binaries(data_dir, &manifest.name, entry),
-                Ok(_) => Err("files changed since they were locked (run `shellcraft plugin update` or reinstall)".to_string()),
-                Err(e) => Err(e.to_string()),
-            },
+        let trust = if label != manifest.name {
+            Err(format!(
+                "folder name `{label}` does not match manifest name `{}`",
+                manifest.name
+            ))
+        } else {
+            match lock.get(&manifest.name) {
+                None => Err(
+                    "not in shellcraft.lock (install it with `shellcraft plugin add`)".to_string(),
+                ),
+                Some(entry) if entry.dev => Ok(()),
+                Some(entry) => match hash_dir(&dir) {
+                    Ok(h) if h == entry.hash => verify_binaries(data_dir, &manifest.name, entry),
+                    Ok(_) => Err(
+                        "files changed since they were locked (run `shellcraft plugin update` or reinstall)"
+                            .to_string(),
+                    ),
+                    Err(e) => Err(e.to_string()),
+                },
+            }
         };
         ok.push(Installed {
             dir,

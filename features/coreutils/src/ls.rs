@@ -17,7 +17,9 @@ enum Kind {
     Link,
     Exec,
     Pipe,
-    Special,
+    Socket,
+    Block,
+    Char,
     File,
 }
 
@@ -69,8 +71,14 @@ fn kind_of(meta: &Metadata) -> Kind {
             if ft.is_fifo() {
                 return Kind::Pipe;
             }
-            if ft.is_socket() || ft.is_block_device() || ft.is_char_device() {
-                return Kind::Special;
+            if ft.is_socket() {
+                return Kind::Socket;
+            }
+            if ft.is_block_device() {
+                return Kind::Block;
+            }
+            if ft.is_char_device() {
+                return Kind::Char;
             }
             if meta.permissions().mode() & 0o111 != 0 {
                 return Kind::Exec;
@@ -86,7 +94,8 @@ fn color(kind: Kind) -> &'static str {
         Kind::Link => "\x1b[36m",
         Kind::Exec => "\x1b[32m",
         Kind::Pipe => "\x1b[33m",
-        Kind::Special => "\x1b[1;33m",
+        Kind::Socket => "\x1b[35m",
+        Kind::Block | Kind::Char => "\x1b[1;33m",
         Kind::File => "",
     }
 }
@@ -96,6 +105,8 @@ fn suffix(kind: Kind) -> &'static str {
         Kind::Dir => "/",
         Kind::Exec => "*",
         Kind::Link => "@",
+        Kind::Socket => "=",
+        Kind::Pipe => "|",
         _ => "",
     }
 }
@@ -106,7 +117,9 @@ fn mode_string(mode: u32, kind: Kind) -> String {
         Kind::Dir => 'd',
         Kind::Link => 'l',
         Kind::Pipe => 'p',
-        Kind::Special => 'c',
+        Kind::Socket => 's',
+        Kind::Block => 'b',
+        Kind::Char => 'c',
         _ => '-',
     };
     let mut s = String::from(t);
@@ -211,11 +224,79 @@ fn paint(opts: &Opts, kind: Kind, text: &str) -> String {
     }
 }
 
+fn sanitize_name(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\x1b' {
+            match it.peek().copied() {
+                Some('[') => {
+                    it.next();
+                    for ch in it.by_ref() {
+                        if ('@'..='~').contains(&ch) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    it.next();
+                    while let Some(ch) = it.next() {
+                        if ch == '\x07' || (ch == '\x1b' && it.peek() == Some(&'\\')) {
+                            if ch == '\x1b' {
+                                it.next();
+                            }
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if c.is_control() {
+            out.push('?');
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn display_width(s: &str) -> usize {
+    s.chars()
+        .map(|c| {
+            let u = c as u32;
+            if c.is_control()
+                || matches!(
+                    u,
+                    0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x200B..=0x200F | 0xFE00..=0xFE0F | 0xFEFF
+                )
+            {
+                0
+            } else if matches!(
+                u,
+                0x1100..=0x115F
+                    | 0x2E80..=0x303E
+                    | 0x3040..=0xA4CF
+                    | 0xAC00..=0xD7A3
+                    | 0xF900..=0xFAFF
+                    | 0xFF00..=0xFF60
+                    | 0x1F300..=0x1FAFF
+                    | 0x20000..=0x3FFFD
+            ) {
+                2
+            } else {
+                1
+            }
+        })
+        .sum()
+}
+
 fn label(opts: &Opts, it: &Item) -> String {
-    let mut text = it.name.clone();
+    let mut text = sanitize_name(&it.name);
     if it.kind == Kind::Link {
         if let Ok(target) = fs::read_link(&it.path) {
-            text = format!("{} -> {}", it.name, target.display());
+            text = format!("{text} -> {}", sanitize_name(&target.to_string_lossy()));
         }
     }
     paint(opts, it.kind, &text)
@@ -230,8 +311,12 @@ fn marker(opts: &Opts, kind: Kind) -> &'static str {
     }
 }
 
+fn plain_shown(it: &Item, opts: &Opts) -> String {
+    format!("{}{}", sanitize_name(&it.name), marker(opts, it.kind))
+}
+
 fn plain_width(it: &Item, opts: &Opts) -> usize {
-    it.name.chars().count() + marker(opts, it.kind).len()
+    display_width(&plain_shown(it, opts))
 }
 
 fn write_columns(out: &mut impl Write, items: &[Item], opts: &Opts) -> io::Result<()> {
@@ -258,8 +343,8 @@ fn write_columns(out: &mut impl Write, items: &[Item], opts: &Opts) -> io::Resul
             let Some(it) = items.get(c * rows + r) else {
                 break;
             };
-            let shown = format!("{}{}", it.name, marker(opts, it.kind));
-            let pad = cell - shown.chars().count();
+            let shown = plain_shown(it, opts);
+            let pad = cell.saturating_sub(display_width(&shown));
             line.push_str(&paint(opts, it.kind, &shown));
             if c * rows + r + rows < items.len() {
                 line.push_str(&" ".repeat(pad));
