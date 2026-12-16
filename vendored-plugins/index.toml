@@ -5,7 +5,7 @@ description = "Starter set: git aliases, shell helpers, tasks, git-pick, ssh-pic
 kind = "profile"
 version = "0.2.0"
 repo = "plugins/base"
-hash = "314e0845c2186d328e6043facb9571c4d83e5996e9b84a279dfeadbb9790880a"
+hash = "b459c6435d9770f67ad067a04ddd4303d1129f6668e4d9d4894e2a596528b518"
 
 [[plugin]]
 name = "catppuccin"
@@ -13,7 +13,7 @@ description = "Catppuccin Mocha colour theme (prompt, fzf, bat, shell highlighti
 kind = "theme"
 version = "0.1.0"
 repo = "themes/catppuccin"
-hash = "cee15e404fc2c359dc7796a5a77d7041a4e495fa35b06ae7be50be6c35e83cf9"
+hash = "a40308bebf71fa863f89875ce06c0b484701ebcee0decbf41fe264dfc65f7065"
 
 [[plugin]]
 name = "cheats"
@@ -21,7 +21,7 @@ description = "Cheat sheets for git, tar, ssh, docker, kubectl, jq, rg, tmux, an
 kind = "feature"
 version = "0.2.0"
 repo = "plugins/cheats"
-hash = "06642e3cae3c5ee5883c968bfde774b0a199cbb1a22e51c5559505b3b0333884"
+hash = "5db462ad2839382295c5d827816705e8f73b768a983533f033296a1b4ad3e842"
 
 [[plugin]]
 name = "docker"
@@ -29,7 +29,7 @@ description = "Docker/Compose project marker with the active context; podman fal
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/docker"
-hash = "752aa26740707b75f1ba123795ebfdc94eb42395d45f3cc6fe12fdd569563953"
+hash = "1b0ffea4d0f6475a9bfeea27b121389f3bcddd22fe8d0baa65512bde07980ec2"
 
 [[plugin]]
 name = "docker-pick"
@@ -37,7 +37,7 @@ description = "Interactive Docker/Podman container picker for shell, logs, resta
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/docker-pick"
-hash = "85c76dc2bb2d509c58bee602f8f9fb08016391d7bd9d4432aa992e4dec8f3e29"
+hash = "2eaa8afc0cf419cbf9e877038cc7d6e33963c39d6948b9cfc3d4c7b1b23f5f81"
 
 [[plugin]]
 name = "dracula"
@@ -45,7 +45,7 @@ description = "dracula colour theme (prompt, fzf, bat, shell highlighting)"
 kind = "theme"
 version = "0.1.0"
 repo = "themes/dracula"
-hash = "0318c6923521fd564f9f6c86b483b2d8ea3aacdbbf33170c5439210d3d160a7d"
+hash = "4b10308d485c77897a53a8d09ea380b8d2adda960148652776d349344cbccb04"
 
 [[plugin]]
 name = "gh-pick"
@@ -53,7 +53,7 @@ description = "Fuzzy-pick GitHub pull requests and issues via `gh` (`shellcraft 
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/gh-pick"
-hash = "00150a4972f05362631901bb42c0449313f12960fb6b9649a7d1f81fcdf5e1f5"
+hash = "bed3424d6070dab04c33ff9988d57dc95f6699e61b63762b417b5d0b7741efe5"
 
 [[plugin]]
 name = "git-aliases"
@@ -61,7 +61,7 @@ description = "Short git aliases: gs, gl, gd, gds, ga, gc, gp, gpl, gco, gb"
 kind = "feature"
 version = "0.2.0"
 repo = "plugins/git-aliases"
-hash = "a5fcfeef6de72f275b81a0ace9e1676f69bc70aa8209e86ba3fee4ef95ac04f1"
+hash = "5d1986cb497f0bcfa839ff0a7a67292acd2ef074fed4b21267573ea4252524e0"
 
 [[plugin]]
 name = "git-pick"
@@ -69,7 +69,7 @@ description = "Interactive git branch and commit fuzzy picker with Alt-G keybind
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/git-pick"
-hash = "1fe6a10bd8089907d7a1a918a58c242e58d474d6fa922d59f090ce36afa1d4f7"
+hash = "86f62fdcf1f50f156bfeb1890adacff6ecb0aadbf29069c4139105542b7c4268"
 
 [[plugin]]
 name = "git-worktree"
@@ -77,7 +77,7 @@ description = "Interactive git worktree switcher, creator, and pruner (`shellcra
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/git-worktree"
-hash = "45374592619466ed557f966bde858ac61488422a73945253dc0dc3c4619d3f59"
+hash = "3fdbeed53880fea59aca4a51d88bb4d2b26c3076abf75a44a1b7b427f9a4cf5c"
 
 [[plugin]]
 name = "gruvbox"
@@ -85,7 +85,7 @@ description = "gruvbox colour theme (prompt, fzf, bat, shell highlighting)"
 kind = "theme"
 version = "0.1.0"
 repo = "themes/gruvbox"
-hash = "0f160f802611810b686cfb0c3d49c166abdae14f87db086822c58b858dcd1ba0"
+hash = "c71a3ab173e674ab36d2197d360a8ec585a51ecb89bc5a733bd96ce348156206"
 
 [[plugin]]
 name = "k8s-pick"
@@ -93,7 +93,7 @@ description = "Kubernetes context, namespace, and pod fuzzy picker (`shellcraft 
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/k8s-pick"
-hash = "87959071cfb3fc2ee3fc15dc294ccefe496a893fb3336152eed117ec0d6358af"
+hash = "062e3c0ea3c5e3a914ef66fee7db6fc5f5cbcf28db780fa0ba76b496547bd728"
 
 [[plugin]]
 name = "kanagawa"
@@ -101,7 +101,7 @@ description = "Kanagawa Wave colour theme (prompt, fzf, bat, shell highlighting)
 kind = "theme"
 version = "0.1.0"
 repo = "themes/kanagawa"
-hash = "caccb8446175cf55b8a29a0fc96576ea795397dff8d20b2b837a63b5116c27ec"
+hash = "9b25d90eb667527d026e31295c91dbad65cb712f3227e99d206dadad8d380cd3"
 
 [[plugin]]
 name = "kill-pick"
@@ -109,7 +109,7 @@ description = "Fuzzy-pick a running process and send a signal (`shellcraft kill`
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/kill-pick"
-hash = "d4c6d95bcbecddd7b94955b34326737fa831eb2f2c49a039877e0159aa46dbeb"
+hash = "5018f737e532c9441c2479ab9714bc481e3295ae0e95b682a732f40afe683c3f"
 
 [[plugin]]
 name = "nord"
@@ -117,7 +117,7 @@ description = "nord colour theme (prompt, fzf, bat, shell highlighting)"
 kind = "theme"
 version = "0.1.0"
 repo = "themes/nord"
-hash = "0143ee214579d2caddb78ae0997294d43eaf52f3d93e315de9b5a16e1a8cc766"
+hash = "35b480918fb0fa40b7e2ba2616074d865dc34d7f8e4ecda1776c6fd7b5bafd25"
 
 [[plugin]]
 name = "notify-hook"
@@ -125,7 +125,7 @@ description = "Native OS desktop notifications when a command takes 10s or longe
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/notify-hook"
-hash = "6f1135ac6a3baf42a4d7293543f059e0478a6e0e7d49b9154788b430edd91c61"
+hash = "1cb65a72f8b3b682d9bf166ed28263d8871a9e4ae5737c90ac312eb79d99e42b"
 
 [[plugin]]
 name = "onedark"
@@ -133,7 +133,7 @@ description = "One Dark colour theme (prompt, fzf, bat, shell highlighting)"
 kind = "theme"
 version = "0.1.0"
 repo = "themes/onedark"
-hash = "e814df54071bd9775f1ecd5cd006170a66a9757430d43823cefb9eb4e85857a6"
+hash = "268bd9504092b80364679e7379411dab0ee173ef50427bf9cf7adc6c88705c4b"
 
 [[plugin]]
 name = "passionp"
@@ -141,7 +141,7 @@ description = "passionp theme: icons, a red-yellow-green arrow, background jobs 
 kind = "theme"
 version = "0.1.0"
 repo = "themes/passionp"
-hash = "eaeedf49ac78e6c49d7c3625a1f24ee69001538feacb06404268ac8f43d5917c"
+hash = "f187368206984dcad5289e58881dd8333aa48a0f2704f7631ce3473e601ba679"
 
 [[plugin]]
 name = "ports"
@@ -149,7 +149,7 @@ description = "Interactive listening TCP/UDP port viewer and process killer (`sh
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/ports"
-hash = "c0c1bc6a59669bd90158ab280b9a94b477de02da5712a621170546b4e5be96f2"
+hash = "1b4fb748cf310f4881e4f438302f0113a04090a58007e0f1f25bed0371717eda"
 
 [[plugin]]
 name = "rose-pine"
@@ -157,7 +157,7 @@ description = "Rose Pine colour theme (prompt, fzf, bat, shell highlighting)"
 kind = "theme"
 version = "0.1.0"
 repo = "themes/rose-pine"
-hash = "6b37181a7895b7e5154b353e5081ed560406e12e08a22664085a92a857db41e1"
+hash = "ea7dd3a8f7f2499455927a53d9fec1b73cb0d1a7ca72701160d92a7363e686da"
 
 [[plugin]]
 name = "shell-helpers"
@@ -165,7 +165,7 @@ description = "Convenience shell helpers: take (mkdir + cd), copypath, and copyf
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/shell-helpers"
-hash = "96b28cfd7e18a2d82e1c725d280060145576b499279d454b22eadfef6fc4f490"
+hash = "ac0c71effd47246e8eb06e14bc1104137a44b7bbd79638919a2ee60239aa9bff"
 
 [[plugin]]
 name = "ssh-pick"
@@ -173,7 +173,7 @@ description = "Fuzzy-pick an SSH host from ~/.ssh/config and connect (`shellcraf
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/ssh-pick"
-hash = "70982139e61385ff56aa2279bfcf3a6f72a2421e4c39b341b14ca37a126a125f"
+hash = "4bee5bd1f642bf859d6fdaa2827141296a0c22b32cb8ccf99f1aa2e101a24980"
 
 [[plugin]]
 name = "tasks"
@@ -181,7 +181,7 @@ description = "Discover and fuzzy-pick project tasks (package.json, Makefile, ju
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/tasks"
-hash = "4d1c9c1e7145a167d0c22a79dd99df799bcca6473c7ecc36a2eeccb414958784"
+hash = "04c00d936847daf06302ce309d8144b4980011dc0c9cfb6ec5b077ba9fd6e71a"
 
 [[plugin]]
 name = "tmux-pick"
@@ -189,7 +189,7 @@ description = "Interactive tmux session switcher, creator, and killer (`shellcra
 kind = "feature"
 version = "0.1.0"
 repo = "plugins/tmux-pick"
-hash = "0d241179d045591e1e021593fdf164053475221fc827cf7093568f3f47be4668"
+hash = "df004e07f8bef2f5b974771c610a039b71b8f9c2d3869c4bd0d02ee06a00d610"
 
 [[plugin]]
 name = "tokyo-night"
@@ -197,4 +197,4 @@ description = "Tokyo Night colour theme (prompt, fzf, bat, shell highlighting)"
 kind = "theme"
 version = "0.1.0"
 repo = "themes/tokyo-night"
-hash = "37f64515ccd35c924b27ee59832298f13e906d0dde772549a5b8e1dbeff13c95"
+hash = "9100a4ae83671a41e4576d123f1ff36099914799444de38377a2f035a7fac5c8"
