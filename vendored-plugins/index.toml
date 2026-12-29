@@ -139,9 +139,9 @@ hash = "268bd9504092b80364679e7379411dab0ee173ef50427bf9cf7adc6c88705c4b"
 name = "passionp"
 description = "passionp theme: icons, a red-yellow-green arrow, background jobs and command time on the right (needs a Nerd Font)"
 kind = "theme"
-version = "0.1.0"
+version = "0.1.1"
 repo = "themes/passionp"
-hash = "f187368206984dcad5289e58881dd8333aa48a0f2704f7631ce3473e601ba679"
+hash = "0c09d027273611361ec3733fa1a6217a8a30f9f0c2dd47cf226ed770569f16f0"
 
 [[plugin]]
 name = "ports"

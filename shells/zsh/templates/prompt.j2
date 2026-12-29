@@ -3,10 +3,11 @@
 # and shown when it arrives; until then the last prompt of this directory (or a plain one).
 if command -v shellcraft >/dev/null; then
   zmodload zsh/parameter 2>/dev/null
+  zmodload zsh/zselect 2>/dev/null
   typeset -g _sc_prompt_fd="" _sc_left="" _sc_right="" _sc_pwd=""
   _sc_prompt_ready() {
     local fd=$1 out
-    zle -F $fd
+    zle -F $fd 2>/dev/null
     IFS= read -r -d '' -u $fd out
     exec {fd}<&-
     _sc_prompt_fd=""
@@ -22,12 +23,14 @@ if command -v shellcraft >/dev/null; then
     fi
     if [[ $_sc_pwd == $PWD && -n $_sc_left ]]; then PROMPT=$_sc_left RPROMPT=$_sc_right
     else PROMPT='%~ > ' RPROMPT=''; fi
-    local -a a=(--shell zsh --status ${_sc_ec:-0} --duration ${_sc_ms:-0} --jobs ${#jobstates} --both)
+    local -a a=(--shell zsh --status ${_sc_ec:-0} --duration ${_sc_ms:-0} --jobs ${#jobstates} --columns ${COLUMNS:-0} --both)
     (( EUID == 0 )) && a+=(--root)
     [[ -w . ]] || a+=(--readonly)
     [[ -n ${SSH_CONNECTION-} ]] && a+=(--remote "${(%):-%n@%m}")
     exec {_sc_prompt_fd}< <(command shellcraft prompt $a)
     zle -F $_sc_prompt_fd _sc_prompt_ready
+    # wait up to 50 ms, so a quick render is never preceded by the placeholder
+    if zselect -t 5 -r $_sc_prompt_fd 2>/dev/null; then _sc_prompt_ready $_sc_prompt_fd; fi
   }
   # after _sc_hist_post, which sets _sc_ec and _sc_ms
   precmd_functions+=(_sc_prompt_pre)

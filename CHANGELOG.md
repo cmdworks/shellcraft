@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fix: layout themes no longer flash a plain prompt before the real one (zsh, fish).
+- Fix: the directory is shortened so a layout prompt does not wrap on narrow terminals.
+- Fix: the Theme screen previews every official theme in its own colours.
+- New `untracked` option of the git segment; passionp 0.1.1 marks new files.
+
+## Unreleased
+
 - Fuzzy channels, OMZ helpers & sync: `shellcraft ssh` (`~/.ssh/config` + `Include` host picker), `shellcraft git-pick` (`Alt-G` for branches/commits/stashes), `shellcraft kill` (process picker), `shellcraft copy` + `copypath`/`copyfile` (native clipboard + OSC 52 over SSH), double-`Esc` `sudo` toggle (`zsh`/`bash`/`fish`), `take`, `[shell] alias_hints = true` (`you-should-use`), `navi`-style `{{var}}`/`{{var:default}}` placeholders in `shellcraft snip pick`, custom `[[fix.rules]]` in `shellcraft.toml`, and `shellcraft hist sync` for cross-machine profile history merging.
 - Modern terminal, sandboxing & productivity: optional `[prompt] shell_integration = true` (OSC 133 prompt/command markers + OSC 7 CWD reporting for `zsh`, `bash`, `fish`); optional `[prompt] transient = true` (`zsh`, `fish`); `shellcraft sandbox [--net] [--rw DIR] -- <cmd>` ephemeral OS-native sandbox runner (macOS `sandbox-exec` / Linux `bwrap`); `[safety] warn_secrets = true` pre-exec secret-leak guard (`zsh`, `bash`, `fish`); declarative `PATH_ADD` in `.shellenv` (cleanly restored on leave); Atuin-style `Ctrl-R` metadata display & `Ctrl-R` in-picker scope toggle (`all`/`here`/`ok` via `shellcraft pick --meta --cwd`); zero-subprocess `shellcraft tasks [--list|--run]` + `Alt-T` keybinding (`package.json`, `Makefile`, `justfile`, `Cargo.toml`); zero-subprocess bundled `terraform`, `container`, and `aws` prompt segments.
 - Security and shell safety: strip ANSI/OSC terminal escapes from untrusted plugin segments, prompt strings and `--help` descriptions; owner-only (`0600`) permissions on `history.db`, `history.stamp`, `jump.tsv`, `pins.tsv`, `snippets.tsv` and `env-allow.tsv` (checked and repaired by `doctor --fix`); expanded secret filtering (`*_TOKEN=`, `*_PASSWORD=`, `Authorization: Bearer/Basic`, `user:pass@host`) plus `shellcraft hist scrub`; optional in-shell `[safety] confirm_dangerous = true` + custom `patterns = [...]` across `zsh`, `bash`, and `fish`; optional OS-native read-only sandboxing for external prompt segments (`[safety] sandbox_segments = true`, macOS `sandbox-exec` / Linux `bwrap`); direnv-style trust-approved SHA-256 `.shellenv` loader (`shellcraft env allow|deny|status|list|export`, configurable `[env_loader] files = [".shellenv"]`, upward walk, clean enter/leave restore/unset, blocks `LD_PRELOAD`/`DYLD_INSERT_LIBRARIES`/`IFS`/etc.).

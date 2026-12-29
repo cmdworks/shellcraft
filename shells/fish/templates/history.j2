@@ -57,8 +57,15 @@ if command -q shellcraft
     test "$USER" = root; and set -a extra --root
     test -w .; or set -a extra --readonly
     set -q SSH_CONNECTION; and set -a extra --remote $USER@(prompt_hostname)
-    command sh -c 'f=$1; p=$2; st=$3; ms=$4; j=$5; shift 5; shellcraft prompt --shell fish --status "$st" --duration "$ms" --jobs "$j" --both "$@" > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f" && kill -USR1 "$p"' sh $_sc_segs_file $fish_pid $_sc_last_status $_sc_last_ms (count (jobs -p)) $extra >/dev/null 2>&1 &
+    command rm -f $_sc_segs_file
+    command sh -c 'f=$1; p=$2; st=$3; ms=$4; j=$5; shift 5; shellcraft prompt --shell fish --status "$st" --duration "$ms" --jobs "$j" --both "$@" > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f" && kill -USR1 "$p"' sh $_sc_segs_file $fish_pid $_sc_last_status $_sc_last_ms (count (jobs -p)) --columns $COLUMNS $extra >/dev/null 2>&1 &
     disown 2>/dev/null
+    # wait up to about 50 ms, so a quick render is never preceded by the placeholder
+    for i in (seq 8)
+      test -e $_sc_segs_file; and break
+      command sleep 0.005
+    end
+    test -e $_sc_segs_file; and _sc_prompt_ready
   end
   function _sc_prompt_ready --on-signal USR1
     set -g _sc_inflight ""

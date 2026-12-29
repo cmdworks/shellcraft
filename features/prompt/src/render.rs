@@ -27,6 +27,8 @@ pub struct Input {
     pub root: bool,
     pub readonly: bool,
     pub jobs: u32,
+    /// Terminal width, 0 when unknown.
+    pub columns: u32,
     /// The few environment variables a layout reads (`VIRTUAL_ENV`, `CONDA_DEFAULT_ENV`, `NVM_BIN`,
     /// `AWS_PROFILE`, `AWS_DEFAULT_PROFILE`), collected by the caller.
     pub env: BTreeMap<String, String>,
@@ -199,6 +201,43 @@ fn pieces(shell: Shell, list: &[String], status: i32) -> String {
         .collect()
 }
 
+/// Columns kept free after a layout prompt, so the symbol never wraps and there is room to type.
+const TYPING_ROOM: usize = 20;
+
+/// Characters that take up a column: escape sequences and the shells' non-printing marks do not.
+fn visible_len(s: &str) -> usize {
+    let mut plain = String::new();
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            chars.find(|c| *c == 'm');
+        } else {
+            plain.push(c);
+        }
+    }
+    for mark in ["%{", "%}", "\\[", "\\]", "\x01", "\x02"] {
+        plain = plain.replace(mark, "");
+    }
+    plain.replace("%%", "%").chars().count()
+}
+
+/// `dir` in at most `max` columns (never below 8): the last folder, then its end.
+fn fit_dir(dir: &str, max: usize) -> String {
+    if dir.chars().count() <= max {
+        return dir.to_string();
+    }
+    let last = dir.rsplit('/').next().unwrap_or(dir);
+    let short = format!("\u{2026}/{last}");
+    if short.chars().count() <= max {
+        return short;
+    }
+    let chars: Vec<char> = last.chars().collect();
+    let tail: String = chars[chars.len().saturating_sub(max.max(8) - 1)..]
+        .iter()
+        .collect();
+    format!("\u{2026}{tail}")
+}
+
 /// The prompt of a theme with a layout: `(left, right)`. Parts that have nothing to show are
 /// skipped; the left parts are joined with a space and followed by one, the right parts are joined
 /// without a space.
@@ -215,7 +254,7 @@ pub fn render_layout(
         Some(m) if cfg.min_duration_ms == PromptSection::default().min_duration_ms => m,
         _ => cfg.min_duration_ms,
     };
-    let part = |name: &str| -> String {
+    let part = |name: &str, dir: &str| -> String {
         match name {
             "remote" => input
                 .remote
@@ -236,15 +275,7 @@ pub fn render_layout(
                     paint(shell, pal.duration, &format!("{}{p}", layout.aws_prefix))
                 }),
             "dir" => {
-                let mut d = paint(
-                    shell,
-                    pal.dir,
-                    &format!(
-                        "{}{}",
-                        layout.dir_prefix,
-                        short_dir(&input.cwd, input.home.as_deref())
-                    ),
-                );
+                let mut d = paint(shell, pal.dir, &format!("{}{dir}", layout.dir_prefix));
                 if input.readonly && !layout.dir_lock.is_empty() {
                     d.push_str(&paint(shell, pal.err, &layout.dir_lock));
                 }
@@ -282,17 +313,26 @@ pub fn render_layout(
             _ => String::new(),
         }
     };
-    let join = |names: &[String], sep: &str| {
+    let join = |names: &[String], sep: &str, dir: &str| {
         names
             .iter()
-            .map(|n| part(n))
+            .map(|n| part(n, dir))
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join(sep)
     };
-    let mut left = join(&layout.left, " ");
+    let dir = short_dir(&input.cwd, input.home.as_deref());
+    let mut left = join(&layout.left, " ", &dir);
+    let columns = input.columns as usize;
+    if columns > 0 {
+        let over = (visible_len(&left) + TYPING_ROOM).saturating_sub(columns);
+        if over > 0 {
+            let dir = fit_dir(&dir, dir.chars().count().saturating_sub(over));
+            left = join(&layout.left, " ", &dir);
+        }
+    }
     left.push(' ');
-    (left, join(&layout.right, ""))
+    (left, join(&layout.right, "", &dir))
 }
 
 /// Only the plugin segments (git, versions, ...), each preceded by a space: the part of the prompt
@@ -382,6 +422,17 @@ mod tests {
             home: Some(PathBuf::from("/home/u")),
             ..Input::default()
         }
+    }
+
+    #[test]
+    fn narrow_terminals_shorten_the_directory() {
+        assert_eq!(visible_len("%{\x1b[36m%}ab%%%{\x1b[0m%}"), 3);
+        assert_eq!(fit_dir("\u{2026}/a/b/project", 40), "\u{2026}/a/b/project");
+        assert_eq!(fit_dir("\u{2026}/a/b/project", 10), "\u{2026}/project");
+        assert_eq!(
+            fit_dir("\u{2026}/a/abcdefghijklmnop", 9),
+            "\u{2026}ijklmnop"
+        );
     }
 
     #[test]

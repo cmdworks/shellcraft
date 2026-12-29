@@ -3,6 +3,7 @@
 
 mod object;
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -74,6 +75,10 @@ impl Plugin for Git {
                     }
                 }
             }
+            // opt-in (`untracked = "?"`): finding new files means walking the work tree
+            Some(_) if !opt("untracked", "").is_empty() && git_untracked(ctx.cwd) => {
+                seg = seg.push(opt("untracked", ""), Tone::Err);
+            }
             Some(_) => {
                 let clean = opt("clean", "");
                 if !clean.is_empty() {
@@ -144,12 +149,40 @@ const MAX_INDEX_ENTRIES: usize = 20_000;
 /// and packed `HEAD` trees). `None` when it cannot tell (unsupported index version, huge repo, or
 /// missing index). Untracked files are not scanned so `.gitignore` folders stay fast and accurate.
 pub fn git_status(dir: &Path) -> Option<RepoStatus> {
-    scan_repo(dir, false)
+    scan_repo(dir, false, None)
 }
 
 /// Whether a tracked file is modified in the working tree or staged in `.git/index`.
 pub fn git_dirty(dir: &Path) -> Option<bool> {
-    scan_repo(dir, true).map(RepoStatus::is_dirty)
+    scan_repo(dir, true, None).map(RepoStatus::is_dirty)
+}
+
+/// Most work tree entries looked at for a new file; past this the answer is "none".
+const MAX_WALK_ENTRIES: usize = 5_000;
+
+/// Is there a file that is neither in the index nor ignored?
+pub fn git_untracked(dir: &Path) -> bool {
+    let Some((work, _)) = find_repo(dir) else {
+        return false;
+    };
+    let mut tracked = HashSet::new();
+    if scan_repo(dir, false, Some(&mut tracked)).is_none() {
+        return false;
+    }
+    ignore::WalkBuilder::new(&work)
+        .hidden(false)
+        .filter_entry(|e| e.file_name() != ".git")
+        .build()
+        .flatten()
+        .take(MAX_WALK_ENTRIES)
+        .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
+        .any(|e| {
+            e.path()
+                .strip_prefix(&work)
+                .ok()
+                .and_then(Path::to_str)
+                .is_some_and(|p| !tracked.contains(&p.replace('\\', "/")))
+        })
 }
 
 fn meta_differs(m: &fs::Metadata, size: u32, mtime_s: u32, mtime_ns: u32) -> bool {
@@ -170,7 +203,11 @@ fn meta_differs(m: &fs::Metadata, size: u32, mtime_s: u32, mtime_ns: u32) -> boo
     }
 }
 
-fn scan_repo(dir: &Path, stop_on_unstaged: bool) -> Option<RepoStatus> {
+fn scan_repo(
+    dir: &Path,
+    stop_on_unstaged: bool,
+    mut names: Option<&mut HashSet<String>>,
+) -> Option<RepoStatus> {
     let (work, gitdir) = find_repo(dir)?;
     let data = fs::read(gitdir.join("index")).ok()?;
     let u32_at = |o: usize| {
@@ -249,6 +286,9 @@ fn scan_repo(dir: &Path, stop_on_unstaged: bool) -> Option<RepoStatus> {
                 staged: false,
             });
         }
+        if let Some(names) = names.as_deref_mut() {
+            names.insert(rel.clone());
+        }
         index_entries.push((rel, oid));
     }
 
@@ -325,6 +365,14 @@ mod tests {
         assert_eq!(git_dirty(&root), Some(true));
         git(&["checkout", "-q", "--", "."]);
         assert_eq!(git_dirty(&root), Some(false));
+
+        assert!(!git_untracked(&root), "everything is tracked");
+        fs::write(root.join(".git/info/exclude"), "*.log\n").expect("write");
+        fs::write(root.join("x.log"), "ignored").expect("write");
+        assert!(!git_untracked(&root), "ignored files do not count");
+        fs::write(root.join("d/new"), "new").expect("write");
+        assert!(git_untracked(&root.join("d")));
+        fs::remove_file(root.join("d/new")).expect("rm");
 
         // staged-only changes (modify + `git add`, and new file + `git add`) are detected
         fs::write(root.join("d/b.txt"), "staged-edit").expect("write");

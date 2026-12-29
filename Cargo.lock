@@ -1578,6 +1578,7 @@ name = "shellcraft-bundled-git"
 version = "0.1.0-alpha.4"
 dependencies = [
  "flate2",
+ "ignore",
  "shellcraft-plugin",
 ]
 

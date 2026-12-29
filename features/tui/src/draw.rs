@@ -225,6 +225,36 @@ fn swatch(name: &str) -> (Color, Color, Color, Color) {
             Color::Rgb(250, 189, 47),
             Color::Rgb(184, 187, 38),
         ),
+        "catppuccin" => (
+            Color::Indexed(111),
+            Color::Indexed(183),
+            Color::Indexed(116),
+            Color::Indexed(151),
+        ),
+        "kanagawa" => (
+            Color::Indexed(110),
+            Color::Indexed(140),
+            Color::Indexed(109),
+            Color::Indexed(108),
+        ),
+        "onedark" => (
+            Color::Indexed(75),
+            Color::Indexed(176),
+            Color::Indexed(73),
+            Color::Indexed(114),
+        ),
+        "rose-pine" => (
+            Color::Indexed(110),
+            Color::Indexed(183),
+            Color::Indexed(181),
+            Color::Indexed(109),
+        ),
+        "tokyo-night" => (
+            Color::Indexed(111),
+            Color::Indexed(141),
+            Color::Indexed(80),
+            Color::Indexed(114),
+        ),
         "passionp" => (Color::Cyan, Color::Cyan, Color::Green, Color::Green),
         _ => (Color::Blue, Color::Magenta, Color::Green, Color::Green),
     }
@@ -258,4 +288,18 @@ fn review(f: &mut Frame, app: &App, area: Rect) {
         Paragraph::new(lines).block(Block::bordered().title(" Review ")),
         area,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_official_theme_has_preview_colours() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../vendored-plugins/themes");
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            assert_ne!(swatch(&name), swatch("default"), "{name}");
+        }
+    }
 }

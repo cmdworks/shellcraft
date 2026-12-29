@@ -33,6 +33,9 @@ pub struct PromptArgs {
     /// Number of background jobs
     #[arg(long, default_value_t = 0)]
     pub jobs: u32,
+    /// Terminal width; a theme layout shortens the directory to fit (0: unknown)
+    #[arg(long, default_value_t = 0)]
+    pub columns: u32,
     /// Print the right-hand prompt only (themes with a layout; empty otherwise)
     #[arg(long)]
     pub right: bool,
@@ -51,6 +54,7 @@ pub fn run(config_path: &std::path::Path, args: PromptArgs) -> Result<()> {
         root,
         readonly,
         jobs,
+        columns,
         right,
         both,
     } = args;
@@ -72,6 +76,7 @@ pub fn run(config_path: &std::path::Path, args: PromptArgs) -> Result<()> {
         root,
         readonly,
         jobs,
+        columns,
         env: LAYOUT_ENV
             .iter()
             .filter_map(|k| std::env::var(k).ok().map(|v| ((*k).to_string(), v)))
