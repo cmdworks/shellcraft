@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.5
 
 - Fix: layout themes no longer flash a plain prompt before the real one (zsh, fish).
 - Fix: the directory is shortened so a layout prompt does not wrap on narrow terminals.
 - Fix: the Theme screen previews every official theme in its own colours.
 - New `untracked` option of the git segment; passionp 0.1.1 marks new files.
 
-## Unreleased
+## 0.1.0-alpha.4
 
 - Fuzzy channels, OMZ helpers & sync: `shellcraft ssh` (`~/.ssh/config` + `Include` host picker), `shellcraft git-pick` (`Alt-G` for branches/commits/stashes), `shellcraft kill` (process picker), `shellcraft copy` + `copypath`/`copyfile` (native clipboard + OSC 52 over SSH), double-`Esc` `sudo` toggle (`zsh`/`bash`/`fish`), `take`, `[shell] alias_hints = true` (`you-should-use`), `navi`-style `{{var}}`/`{{var:default}}` placeholders in `shellcraft snip pick`, custom `[[fix.rules]]` in `shellcraft.toml`, and `shellcraft hist sync` for cross-machine profile history merging.
 - Modern terminal, sandboxing & productivity: optional `[prompt] shell_integration = true` (OSC 133 prompt/command markers + OSC 7 CWD reporting for `zsh`, `bash`, `fish`); optional `[prompt] transient = true` (`zsh`, `fish`); `shellcraft sandbox [--net] [--rw DIR] -- <cmd>` ephemeral OS-native sandbox runner (macOS `sandbox-exec` / Linux `bwrap`); `[safety] warn_secrets = true` pre-exec secret-leak guard (`zsh`, `bash`, `fish`); declarative `PATH_ADD` in `.shellenv` (cleanly restored on leave); Atuin-style `Ctrl-R` metadata display & `Ctrl-R` in-picker scope toggle (`all`/`here`/`ok` via `shellcraft pick --meta --cwd`); zero-subprocess `shellcraft tasks [--list|--run]` + `Alt-T` keybinding (`package.json`, `Makefile`, `justfile`, `Cargo.toml`); zero-subprocess bundled `terraform`, `container`, and `aws` prompt segments.
